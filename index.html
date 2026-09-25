@@ -3,15 +3,16 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <meta name="description" content="Explore homes in Tuscaloosa and Northport with T-Town Realty.">
-    <title>T-Town Realty | Find your next home</title>
+    <meta name="description" content="Find your next rental stay in Tuscaloosa and Northport with T-Town Rentals. Explore properties and describe your ideal stay to our AI stay planner.">
+    <title>T-Town Rentals | Find your next stay</title>
     <link rel="stylesheet" href="styles.css">
 </head>
 <body>
     <header class="site-header container">
-        <a class="brand" href="#">T-Town Realty</a>
+        <a class="brand" href="#">T-Town Rentals</a>
         <nav aria-label="Main navigation">
-            <a href="#listings">Homes</a>
+            <a href="#listings">Rentals</a>
+            <a href="#ai-match">AI stay planner</a>
             <a href="#contact">Contact</a>
         </nav>
     </header>
@@ -19,83 +20,126 @@
     <main>
         <section class="hero" aria-labelledby="hero-title">
             <div class="container">
-                <h1 id="hero-title">Find your next home<br>in T-Town.</h1>
-                <p>Explore homes in Tuscaloosa and Northport.</p>
-                <a class="button" href="#listings">View homes</a>
+                <h1 id="hero-title">Make yourself at home<br>in T-Town.</h1>
+                <p>Find a rental for game day, a weekend away, or a little longer.<br>Discover your next stay in Tuscaloosa and Northport.</p>
+                <a class="button" href="#listings">Explore rentals</a>
             </div>
         </section>
 
         <section class="search-panel container" aria-labelledby="search-title">
-            <h2 id="search-title">Find a home</h2>
+            <h2 id="search-title">Plan your stay</h2>
             <div class="search-fields">
                 <div class="search-field">
                     <label for="location">Location</label>
-                    <input id="location" type="text" placeholder="City, neighborhood, or ZIP" disabled>
+                    <input id="location" type="text" placeholder="Tuscaloosa or Northport">
                 </div>
                 <div class="search-field">
-                    <label for="property-type">Property type</label>
-                    <select id="property-type" disabled>
-                        <option>Any home type</option>
-                    </select>
+                    <label for="check-in">Check-in</label>
+                    <input id="check-in" type="date">
                 </div>
                 <div class="search-field">
-                    <label for="price-range">Price range</label>
-                    <select id="price-range" disabled>
-                        <option>Any price</option>
+                    <label for="check-out">Check-out</label>
+                    <input id="check-out" type="date">
+                </div>
+                <div class="search-field">
+                    <label for="guests">Guests</label>
+                    <select id="guests">
+                        <option>2 guests</option>
+                        <option>1 guest</option>
+                        <option>3–4 guests</option>
+                        <option>5–6 guests</option>
+                        <option>7–10 guests</option>
                     </select>
                 </div>
-                <button class="button search-button" type="button" disabled aria-describedby="search-note">Search homes</button>
+                <button class="button search-button" type="button" disabled aria-describedby="search-note">Find a rental</button>
             </div>
-            <p class="preview-note" id="search-note">Search preview only. Functionality coming soon.</p>
+            <p class="preview-note" id="search-note">Preview only. Rental search and booking are coming soon.</p>
+        </section>
+
+        <section class="ai-planner container" id="ai-match" aria-labelledby="ai-title">
+            <div class="planner-intro">
+                <span class="eyebrow">AI stay planner</span>
+                <h2 id="ai-title">Your kind of place, in your own words.</h2>
+                <p class="section-description">Tell our AI agent what a great stay looks like. Share your dates, budget, group size, and must-haves to help it find a rental that fits.</p>
+            </div>
+            <div class="planner-grid">
+                <div class="planner-input">
+                    <label for="stay-description">What are you looking for?</label>
+                    <textarea id="stay-description" rows="5" aria-describedby="prompt-help ai-note" placeholder="We’re a family of four visiting Tuscaloosa for a weekend in October. We’d love a quiet place under $200 a night, with a full kitchen and space for our dog."></textarea>
+                    <p id="prompt-help" class="input-help">Try mentioning a neighborhood, parking, pets, or space to work.</p>
+                    <button class="button search-button" type="button" disabled aria-describedby="ai-note">Find my match</button>
+                    <p class="preview-note" id="ai-note">AI preview only. You can type a request; matching is coming soon.</p>
+                </div>
+                <aside class="match-preview" aria-labelledby="match-title">
+                    <span class="eyebrow">Example match</span>
+                    <h3 id="match-title">Parkside Retreat</h3>
+                    <p class="match-location">Tuscaloosa, AL &middot; Up to 6 guests</p>
+                    <p class="match-price">$175 <span>/ night</span></p>
+                    <p>For a family seeking a quiet, dog-friendly weekend under $200 a night, this rental could be a great fit.</p>
+                    <ul class="match-reasons">
+                        <li>Three bedrooms with room to spread out</li>
+                        <li>A full kitchen for meals together</li>
+                        <li>Pets welcome and free parking</li>
+                    </ul>
+                    <a class="text-link" href="#parkside">Explore this rental <span aria-hidden="true">&rarr;</span></a>
+                    <p class="preview-note">Illustrative recommendation, not a live AI result.</p>
+                </aside>
+            </div>
         </section>
 
         <section class="listings container" id="listings" aria-labelledby="listings-title">
-            <h2 id="listings-title">Featured homes</h2>
-            <p class="section-description">A few places to picture your next chapter.</p>
+            <h2 id="listings-title">Find your next getaway</h2>
+            <p class="section-description">Welcoming rentals for weekends, family visits, and everything in between.</p>
             <!-- Sample properties for the client proof of concept. -->
             <div class="property-grid">
                 <article class="property-card">
                     <img src="https://images.unsplash.com/photo-1600585154340-be6161a56a0c?auto=format&amp;fit=crop&amp;w=800&amp;q=80" alt="Modern white home with a landscaped entrance" loading="lazy">
                     <div class="property-details">
-                        <h3>1248 Magnolia Lane</h3>
+                        <h3>Magnolia House</h3>
                         <p>Tuscaloosa, AL</p>
-                        <p class="price">$485,000</p>
-                        <p class="property-facts">4 beds &middot; 3 baths &middot; 2,450 sq ft</p>
+                        <p class="price">$225 <span>/ night</span></p>
+                        <p class="property-facts">8 guests &middot; 4 bedrooms &middot; 3 baths</p>
+                        <p class="amenities">Full kitchen &middot; Wi-Fi &middot; Free parking</p>
+                        <button class="button booking-button" type="button" disabled aria-describedby="booking-note">Check availability</button>
                     </div>
                 </article>
                 <article class="property-card">
                     <img src="https://images.unsplash.com/photo-1600047509807-ba8f99d2cdde?auto=format&amp;fit=crop&amp;w=800&amp;q=80" alt="Spacious home with a shaded patio and garden" loading="lazy">
                     <div class="property-details">
-                        <h3>860 Riverwood Drive</h3>
+                        <h3>Riverwood Getaway</h3>
                         <p>Northport, AL</p>
-                        <p class="price">$629,000</p>
-                        <p class="property-facts">5 beds &middot; 4 baths &middot; 3,180 sq ft</p>
+                        <p class="price">$295 <span>/ night</span></p>
+                        <p class="property-facts">10 guests &middot; 5 bedrooms &middot; 4 baths</p>
+                        <p class="amenities">Patio &middot; Garden &middot; Full kitchen</p>
+                        <button class="button booking-button" type="button" disabled aria-describedby="booking-note">Check availability</button>
                     </div>
                 </article>
-                <article class="property-card">
+                <article class="property-card" id="parkside">
                     <img src="https://images.unsplash.com/photo-1600566753086-00f18fb6b3ea?auto=format&amp;fit=crop&amp;w=800&amp;q=80" alt="Bright living area with natural wood finishes" loading="lazy">
                     <div class="property-details">
-                        <h3>215 Parkside Avenue</h3>
+                        <h3>Parkside Retreat</h3>
                         <p>Tuscaloosa, AL</p>
-                        <p class="price">$345,000</p>
-                        <p class="property-facts">3 beds &middot; 2 baths &middot; 1,820 sq ft</p>
+                        <p class="price">$175 <span>/ night</span></p>
+                        <p class="property-facts">6 guests &middot; 3 bedrooms &middot; 2 baths</p>
+                        <p class="amenities">Pets welcome &middot; Full kitchen &middot; Free parking</p>
+                        <button class="button booking-button" type="button" disabled aria-describedby="booking-note">Check availability</button>
                     </div>
                 </article>
             </div>
-            <p class="preview-note">Sample listings and photos for demonstration only.</p>
+            <p class="preview-note" id="booking-note">Sample rentals, nightly rates, and photos for demonstration only. Availability and booking are coming soon.</p>
         </section>
 
         <section class="contact" id="contact" aria-labelledby="contact-title">
             <div class="container">
-                <h2 id="contact-title">Contact T-Town Realty</h2>
-                <p>Have a home in mind? Our team can help you take the next step.</p>
+                <h2 id="contact-title">Contact T-Town Rentals</h2>
+                <p>Planning a visit? Our team can help you find the right rental for your stay.</p>
                 <p class="contact-placeholder">Phone and email details coming soon.</p>
             </div>
         </section>
     </main>
 
     <footer class="container site-footer">
-        <p>&copy; 2026 T-Town Realty</p>
+        <p>&copy; 2026 T-Town Rentals</p>
         <p>Client preview</p>
     </footer>
 </body>
