@@ -1,1 +1,102 @@
+﻿<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="description" content="Explore homes in Tuscaloosa and Northport with T-Town Realty.">
+    <title>T-Town Realty | Find your next home</title>
+    <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+    <header class="site-header container">
+        <a class="brand" href="#">T-Town Realty</a>
+        <nav aria-label="Main navigation">
+            <a href="#listings">Homes</a>
+            <a href="#contact">Contact</a>
+        </nav>
+    </header>
 
+    <main>
+        <section class="hero" aria-labelledby="hero-title">
+            <div class="container">
+                <h1 id="hero-title">Find your next home<br>in T-Town.</h1>
+                <p>Explore homes in Tuscaloosa and Northport.</p>
+                <a class="button" href="#listings">View homes</a>
+            </div>
+        </section>
+
+        <section class="search-panel container" aria-labelledby="search-title">
+            <h2 id="search-title">Find a home</h2>
+            <div class="search-fields">
+                <div class="search-field">
+                    <label for="location">Location</label>
+                    <input id="location" type="text" placeholder="City, neighborhood, or ZIP" disabled>
+                </div>
+                <div class="search-field">
+                    <label for="property-type">Property type</label>
+                    <select id="property-type" disabled>
+                        <option>Any home type</option>
+                    </select>
+                </div>
+                <div class="search-field">
+                    <label for="price-range">Price range</label>
+                    <select id="price-range" disabled>
+                        <option>Any price</option>
+                    </select>
+                </div>
+                <button class="button search-button" type="button" disabled aria-describedby="search-note">Search homes</button>
+            </div>
+            <p class="preview-note" id="search-note">Search preview only. Functionality coming soon.</p>
+        </section>
+
+        <section class="listings container" id="listings" aria-labelledby="listings-title">
+            <h2 id="listings-title">Featured homes</h2>
+            <p class="section-description">A few places to picture your next chapter.</p>
+            <!-- Sample properties for the client proof of concept. -->
+            <div class="property-grid">
+                <article class="property-card">
+                    <img src="https://images.unsplash.com/photo-1600585154340-be6161a56a0c?auto=format&amp;fit=crop&amp;w=800&amp;q=80" alt="Modern white home with a landscaped entrance" loading="lazy">
+                    <div class="property-details">
+                        <h3>1248 Magnolia Lane</h3>
+                        <p>Tuscaloosa, AL</p>
+                        <p class="price">$485,000</p>
+                        <p class="property-facts">4 beds &middot; 3 baths &middot; 2,450 sq ft</p>
+                    </div>
+                </article>
+                <article class="property-card">
+                    <img src="https://images.unsplash.com/photo-1600047509807-ba8f99d2cdde?auto=format&amp;fit=crop&amp;w=800&amp;q=80" alt="Spacious home with a shaded patio and garden" loading="lazy">
+                    <div class="property-details">
+                        <h3>860 Riverwood Drive</h3>
+                        <p>Northport, AL</p>
+                        <p class="price">$629,000</p>
+                        <p class="property-facts">5 beds &middot; 4 baths &middot; 3,180 sq ft</p>
+                    </div>
+                </article>
+                <article class="property-card">
+                    <img src="https://images.unsplash.com/photo-1600566753086-00f18fb6b3ea?auto=format&amp;fit=crop&amp;w=800&amp;q=80" alt="Bright living area with natural wood finishes" loading="lazy">
+                    <div class="property-details">
+                        <h3>215 Parkside Avenue</h3>
+                        <p>Tuscaloosa, AL</p>
+                        <p class="price">$345,000</p>
+                        <p class="property-facts">3 beds &middot; 2 baths &middot; 1,820 sq ft</p>
+                    </div>
+                </article>
+            </div>
+            <p class="preview-note">Sample listings and photos for demonstration only.</p>
+        </section>
+
+        <section class="contact" id="contact" aria-labelledby="contact-title">
+            <div class="container">
+                <h2 id="contact-title">Contact T-Town Realty</h2>
+                <p>Have a home in mind? Our team can help you take the next step.</p>
+                <p class="contact-placeholder">Phone and email details coming soon.</p>
+            </div>
+        </section>
+    </main>
+
+    <footer class="container site-footer">
+        <p>&copy; 2026 T-Town Realty</p>
+        <p>Client preview</p>
+    </footer>
+</body>
+</html>
