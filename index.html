@@ -6,6 +6,7 @@
     <meta name="description" content="Find your next rental stay in Tuscaloosa and Northport with T-Town Rentals. Explore properties and describe your ideal stay to our AI stay planner.">
     <title>T-Town Rentals | Find your next stay</title>
     <link rel="stylesheet" href="styles.css">
+    <script src="search.js" defer></script>
 </head>
 <body>
     <header class="site-header container">
@@ -14,6 +15,7 @@
             <a href="#listings">Rentals</a>
             <a href="#ai-match">AI stay planner</a>
             <a href="#contact">Contact</a>
+            <a class="button owner-link" href="owner.html">Manage properties</a>
         </nav>
     </header>
 
@@ -28,32 +30,33 @@
 
         <section class="search-panel container" aria-labelledby="search-title">
             <h2 id="search-title">Plan your stay</h2>
-            <div class="search-fields">
+            <form class="search-fields" action="results.html" method="get">
+                <input type="hidden" name="mode" value="traditional">
                 <div class="search-field">
                     <label for="location">Location</label>
-                    <input id="location" type="text" placeholder="Tuscaloosa or Northport">
+                    <input id="location" name="location" type="text" placeholder="Tuscaloosa or Northport">
                 </div>
                 <div class="search-field">
                     <label for="check-in">Check-in</label>
-                    <input id="check-in" type="date">
+                    <input id="check-in" name="check-in" type="date">
                 </div>
                 <div class="search-field">
                     <label for="check-out">Check-out</label>
-                    <input id="check-out" type="date">
+                    <input id="check-out" name="check-out" type="date">
                 </div>
                 <div class="search-field">
                     <label for="guests">Guests</label>
-                    <select id="guests">
-                        <option>2 guests</option>
-                        <option>1 guest</option>
-                        <option>3–4 guests</option>
-                        <option>5–6 guests</option>
-                        <option>7–10 guests</option>
+                    <select id="guests" name="guests">
+                        <option value="2">2 guests</option>
+                        <option value="1">1 guest</option>
+                        <option value="4">3–4 guests</option>
+                        <option value="6">5–6 guests</option>
+                        <option value="10">7–10 guests</option>
                     </select>
                 </div>
-                <button class="button search-button" type="button" disabled aria-describedby="search-note">Find a rental</button>
-            </div>
-            <p class="preview-note" id="search-note">Preview only. Rental search and booking are coming soon.</p>
+                <button class="button search-button" type="submit" aria-describedby="search-note">Find a rental</button>
+            </form>
+            <p class="preview-note" id="search-note">Explore sample rentals. Date availability and booking are coming soon.</p>
         </section>
 
         <section class="ai-planner container" id="ai-match" aria-labelledby="ai-title">
@@ -63,13 +66,14 @@
                 <p class="section-description">Tell our AI agent what a great stay looks like. Share your dates, budget, group size, and must-haves to help it find a rental that fits.</p>
             </div>
             <div class="planner-grid">
-                <div class="planner-input">
+                <form class="planner-input" action="results.html" method="get">
+                    <input type="hidden" name="mode" value="ai">
                     <label for="stay-description">What are you looking for?</label>
-                    <textarea id="stay-description" rows="5" aria-describedby="prompt-help ai-note" placeholder="We’re a family of four visiting Tuscaloosa for a weekend in October. We’d love a quiet place under $200 a night, with a full kitchen and space for our dog."></textarea>
+                    <textarea id="stay-description" name="q" required rows="5" aria-describedby="prompt-help ai-note" placeholder="We’re a family of four visiting Tuscaloosa for a weekend in October. We’d love a quiet place under $200 a night, with a full kitchen and space for our dog."></textarea>
                     <p id="prompt-help" class="input-help">Try mentioning a neighborhood, parking, pets, or space to work.</p>
-                    <button class="button search-button" type="button" disabled aria-describedby="ai-note">Find my match</button>
-                    <p class="preview-note" id="ai-note">AI preview only. You can type a request; matching is coming soon.</p>
-                </div>
+                    <button class="button search-button" type="submit" aria-describedby="ai-note">Find my match</button>
+                    <p class="preview-note" id="ai-note">Preview: simple keyword matching on sample rentals. Live AI matching is coming soon.</p>
+                </form>
                 <aside class="match-preview" aria-labelledby="match-title">
                     <span class="eyebrow">Example match</span>
                     <h3 id="match-title">Parkside Retreat</h3>
@@ -100,7 +104,7 @@
                         <p class="price">$225 <span>/ night</span></p>
                         <p class="property-facts">8 guests &middot; 4 bedrooms &middot; 3 baths</p>
                         <p class="amenities">Full kitchen &middot; Wi-Fi &middot; Free parking</p>
-                        <button class="button booking-button" type="button" disabled aria-describedby="booking-note">Check availability</button>
+                        <a class="button booking-button" href="booking.html?property=magnolia" aria-describedby="booking-note">Book this property</a>
                     </div>
                 </article>
                 <article class="property-card">
@@ -111,7 +115,7 @@
                         <p class="price">$295 <span>/ night</span></p>
                         <p class="property-facts">10 guests &middot; 5 bedrooms &middot; 4 baths</p>
                         <p class="amenities">Patio &middot; Garden &middot; Full kitchen</p>
-                        <button class="button booking-button" type="button" disabled aria-describedby="booking-note">Check availability</button>
+                        <a class="button booking-button" href="booking.html?property=riverwood" aria-describedby="booking-note">Book this property</a>
                     </div>
                 </article>
                 <article class="property-card" id="parkside">
@@ -122,7 +126,7 @@
                         <p class="price">$175 <span>/ night</span></p>
                         <p class="property-facts">6 guests &middot; 3 bedrooms &middot; 2 baths</p>
                         <p class="amenities">Pets welcome &middot; Full kitchen &middot; Free parking</p>
-                        <button class="button booking-button" type="button" disabled aria-describedby="booking-note">Check availability</button>
+                        <a class="button booking-button" href="booking.html?property=parkside" aria-describedby="booking-note">Book this property</a>
                     </div>
                 </article>
             </div>
