@@ -1,20 +1,20 @@
 {
   "format": 1,
   "restore": {
-    "C:\\Users\\ecd12\\OneDrive\\Documents\\Alabama Classes\\Fall 2026\\MIS 321\\Semester Project\\Code\\321_Group-Client-Project_Realtor-listings\\API\\API.csproj": {}
+    "C:\\_MIS321 CODE\\Group Project\\321_Group-Client-Project_Realtor-listings\\API\\API.csproj": {}
   },
   "projects": {
-    "C:\\Users\\ecd12\\OneDrive\\Documents\\Alabama Classes\\Fall 2026\\MIS 321\\Semester Project\\Code\\321_Group-Client-Project_Realtor-listings\\API\\API.csproj": {
+    "C:\\_MIS321 CODE\\Group Project\\321_Group-Client-Project_Realtor-listings\\API\\API.csproj": {
       "version": "1.0.0",
       "restore": {
-        "projectUniqueName": "C:\\Users\\ecd12\\OneDrive\\Documents\\Alabama Classes\\Fall 2026\\MIS 321\\Semester Project\\Code\\321_Group-Client-Project_Realtor-listings\\API\\API.csproj",
+        "projectUniqueName": "C:\\_MIS321 CODE\\Group Project\\321_Group-Client-Project_Realtor-listings\\API\\API.csproj",
         "projectName": "API",
-        "projectPath": "C:\\Users\\ecd12\\OneDrive\\Documents\\Alabama Classes\\Fall 2026\\MIS 321\\Semester Project\\Code\\321_Group-Client-Project_Realtor-listings\\API\\API.csproj",
-        "packagesPath": "C:\\Users\\ecd12\\.nuget\\packages\\",
-        "outputPath": "C:\\Users\\ecd12\\OneDrive\\Documents\\Alabama Classes\\Fall 2026\\MIS 321\\Semester Project\\Code\\321_Group-Client-Project_Realtor-listings\\API\\obj\\",
+        "projectPath": "C:\\_MIS321 CODE\\Group Project\\321_Group-Client-Project_Realtor-listings\\API\\API.csproj",
+        "packagesPath": "C:\\Users\\atgoe\\.nuget\\packages\\",
+        "outputPath": "C:\\_MIS321 CODE\\Group Project\\321_Group-Client-Project_Realtor-listings\\API\\obj\\",
         "projectStyle": "PackageReference",
         "configFilePaths": [
-          "C:\\Users\\ecd12\\AppData\\Roaming\\NuGet\\NuGet.Config"
+          "C:\\Users\\atgoe\\AppData\\Roaming\\NuGet\\NuGet.Config"
         ],
         "originalTargetFrameworks": [
           "net10.0"
