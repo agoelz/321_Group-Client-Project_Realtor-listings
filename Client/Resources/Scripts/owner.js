@@ -1,143 +1,144 @@
-const sampleProperties = [
-    { id: 'magnolia', name: 'Magnolia House', location: 'Tuscaloosa, AL', price: 225, guests: 8, bedrooms: 4, baths: 3, description: 'A welcoming home with room for the whole group, a landscaped entrance, and space to relax after a day in T-Town.', amenities: 'Full kitchen, Wi-Fi, free parking', availability: 'available', blocked: [], bookings: [{ start: '2026-10-16', end: '2026-10-19' }, { start: '2026-11-06', end: '2026-11-09' }] },
-    { id: 'riverwood', name: 'Riverwood Getaway', location: 'Northport, AL', price: 295, guests: 10, bedrooms: 5, baths: 4, description: 'Gather together in a spacious home with a shaded patio and garden, just a short trip from Tuscaloosa.', amenities: 'Patio, garden, full kitchen', availability: 'available', blocked: [], bookings: [{ start: '2026-10-23', end: '2026-10-26' }] },
-    { id: 'parkside', name: 'Parkside Retreat', location: 'Tuscaloosa, AL', price: 175, guests: 6, bedrooms: 3, baths: 2, description: 'A quiet, pet-friendly retreat with bright living spaces and natural wood finishes. Make yourself at home for a family weekend.', amenities: 'Pets welcome, full kitchen, free parking', availability: 'available', blocked: [], bookings: [{ start: '2026-10-09', end: '2026-10-12' }] }
+(() => {
+'use strict';
+window.TTown ||= {};
+const { api, all } = window.TTown.api;
+const { $, esc, field, bindForm, action, empty, boot, notice, requireAccount, photo, today, addDays, date, reviewCard, pager } = window.TTown.ui;
+const { bookingRecord } = window.TTown.stays;
+
+const numeric = (min, max, value, step = '1') => ({ type: 'number', min, max, value, step });
+const groups = [
+    ['The essentials', [
+        ['listingTitle', 'Listing title', { required: true }], ['propertyType', 'Property type', { required: true, value: 'House' }],
+        ['description', 'Description', { required: true, type: 'textarea', full: true, maxLength: 4000 }],
+        ['propertyStatus', 'Visibility', { options: [['Draft', 'Draft — hidden from search'], ['Active', 'Active — open for bookings']], value: 'Draft' }],
+        ['maximumGuests', 'Maximum guests (including infants)', { ...numeric(1, 100, 4), required: true }],
+        ['numberOfBeds', 'Beds', { ...numeric(1, 100, 2), required: true }], ['numberOfBathrooms', 'Bathrooms', { ...numeric(.5, 100, 1, '.5'), required: true }],
+        ['squareFootage', 'Square footage (optional)', numeric(1, 1000000, '')]
+    ]],
+    ['Location', [
+        ['streetAddress', 'Street address', { required: true }], ['apartmentNumber', 'Apartment / unit (optional)', {}],
+        ['city', 'City', { required: true, value: 'Tuscaloosa' }], ['state', 'State', { required: true, value: 'AL' }],
+        ['zipCode', 'ZIP code', { required: true }], ['propertyTimeZone', 'Property time zone', { required: true, value: 'America/Chicago', help: 'For example: America/Chicago or UTC.' }],
+        ['latitude', 'Latitude (optional)', numeric(-90, 90, '', 'any')], ['longitude', 'Longitude (optional)', numeric(-180, 180, '', 'any')]
+    ]],
+    ['Rates & booking rules', [
+        ['nightlyRate', 'Base nightly rate ($)', { ...numeric(.01, 1000000, '', '.01'), required: true }],
+        ['weekendRate', 'Friday / Saturday rate ($, optional)', numeric(.01, 1000000, '', '.01')],
+        ['cleaningFee', 'Cleaning fee ($)', { ...numeric(0, 1000000, 0, '.01'), required: true }],
+        ['securityDeposit', 'Security deposit ($)', { ...numeric(0, 1000000, 0, '.01'), required: true }],
+        ['localTaxRate', 'Tax fraction', { ...numeric(0, 1, .10, '.0001'), required: true, help: '0.10 means 10%. Applied to accommodation and cleaning.' }],
+        ['cancellationPolicy', 'Cancellation policy', { options: [['Flexible', 'Flexible — full refund before check-in'], ['NonRefundable', 'Nonrefundable — deposit refund only']], value: 'Flexible' }],
+        ['minimumStayNights', 'Minimum nights', { ...numeric(1, 365, 1), required: true }], ['maximumStayNights', 'Maximum nights', { ...numeric(1, 365, 30), required: true }]
+    ]],
+    ['Arrival, policies & amenities', [
+        ['checkInWindowStart', 'Check-in window starts', { type: 'time', value: '15:00', required: true }], ['checkInWindowEnd', 'Check-in window ends', { type: 'time', value: '22:00', required: true }],
+        ['checkOutWindowStart', 'Checkout window starts', { type: 'time', value: '06:00', required: true }], ['checkOutWindowEnd', 'Checkout window ends', { type: 'time', value: '11:00', required: true }],
+        ['checkInMethod', 'Check-in method', { value: 'Host' }], ['petPolicy', 'Pets', { options: [['NotAllowed', 'No pets'], ['Allowed', 'Pets welcome']], value: 'NotAllowed' }],
+        ['parkingAvailability', 'Parking', {}], ['accessibilityAccommodations', 'Accessibility accommodations', {}], ['smokingPolicy', 'Smoking policy', { value: 'No smoking' }],
+        ['quietHours', 'Quiet hours', {}], ['eventRestrictions', 'Event restrictions', {}], ['houseRules', 'House rules', { type: 'textarea', maxLength: 4000, full: true }],
+        ['sleepingArrangements', 'Sleeping arrangements', { type: 'textarea', maxLength: 4000 }], ['nearbyAttractions', 'Nearby attractions', { type: 'textarea', maxLength: 4000 }]
+    ]],
+    ['Private property details', [
+        ['accessInstructions', 'Arrival / access instructions', { type: 'textarea', maxLength: 4000, full: true, help: 'Visible to you and eligible confirmed guests during their stay.' }],
+        ['securityFeatures', 'Security details', { type: 'textarea', maxLength: 4000, help: 'Visible only to you.' }],
+        ['insuranceInformation', 'Insurance information', { type: 'textarea', maxLength: 4000, help: 'Visible only to you.' }]
+    ]]
 ];
-const form = document.querySelector('#property-form');
-const status = document.querySelector('#owner-status');
-let properties = structuredClone(sampleProperties);
-let selectedId;
-let draft;
-let dirty = false;
 
-function validRange(range) {
-    return range && /^\d{4}-\d{2}-\d{2}$/.test(range.start) && /^\d{4}-\d{2}-\d{2}$/.test(range.end) && range.start < range.end;
-}
-
-function formatDate(date) {
-    return new Date(`${date}T12:00:00`).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' });
-}
-function overlaps(a, b) { return a.start < b.end && b.start < a.end; }
-function mayDiscard() { return !dirty || window.confirm('Discard unsaved property changes?'); }
-
-function renderList() {
-    const list = document.querySelector('#property-list');
-    list.replaceChildren();
-    document.querySelector('#properties-title').textContent = `Your properties (${properties.length})`;
-    for (const property of properties) {
-        const button = document.createElement('button');
-        button.type = 'button';
-        button.className = 'owner-property';
-        button.setAttribute('aria-pressed', String(property.id === selectedId));
-        const title = document.createElement('strong');
-        title.textContent = property.name;
-        const location = document.createElement('span');
-        location.textContent = property.location;
-        const details = document.createElement('span');
-        details.textContent = `$${property.price.toFixed(2)} / night · ${property.availability === 'paused' ? 'Paused' : 'Available'}`;
-        button.append(title, location, details);
-        button.addEventListener('click', () => { if (mayDiscard()) openProperty(property); });
-        list.append(button);
+boot(async () => {
+    const account = await requireAccount($('#app')); if (!account) return;
+    let host;
+    try { host = await api('/hosts/me'); } catch (e) { if (e.status !== 403) throw e; }
+    const hostForm = () => `<form id="host-form" class="stack"><div class="form-grid">${['firstName', 'lastName', 'email', 'phoneNumber'].map(name => field(name, ({ firstName: 'First name', lastName: 'Last name', email: 'Host email', phoneNumber: 'Phone' })[name], { value: host?.[name] ?? account[name], type: name === 'email' ? 'email' : 'text', required: name !== 'phoneNumber', maxLength: name === 'email' ? 254 : name === 'phoneNumber' ? 30 : 80 })).join('')}${field('hostDescription', 'About you as a host', { type: 'textarea', full: true, value: host?.hostDescription || '', maxLength: 2000 })}</div><p data-feedback hidden></p><button class="button primary" type="submit">${host ? 'Save host profile' : 'Create host profile'}</button></form>`;
+    $('#app').innerHTML = `<div class="page-heading"><span class="eyebrow">A warm welcome starts with you</span><h1>Your hosting, all in one place.</h1><p>Create a space worth staying in. Manage listings, availability, and guest reservations.</p></div><details class="panel" ${host ? '' : 'open'}><summary>${host ? 'Your host profile' : 'Let’s set up your host profile'}</summary>${hostForm()}</details><div id="dashboard" class="owner-dashboard"></div>`;
+    bindForm($('#host-form'), async (data, form) => {
+        const isNew = !host;
+        host = await api(host ? `/hosts/${host.hostId}` : '/hosts', { method: host ? 'PATCH' : 'POST', body: data });
+        if (isNew) location.reload(); else notice($('[data-feedback]', form), 'Host profile updated.', 'success');
+    });
+    if (!host) return;
+    const amenities = await all('/amenities');
+    $('#dashboard').innerHTML = `<div class="owner-toolbar"><h2>Your properties</h2><button class="button primary" id="add-property" type="button">+ Add property</button></div><div class="owner-layout"><aside><div id="property-list" class="owner-property-list"></div></aside><section id="editor" class="stack">Select a rental or add your first property.</section></div>`;
+    let selected = null, rentals = [], editGeneration = 0;
+    async function refreshList() {
+        rentals = await all('/rentals/mine');
+        $('#property-list').innerHTML = rentals.length ? rentals.map(r => `<button type="button" class="owner-property" data-id="${esc(r.rentalId)}" aria-pressed="${r.rentalId === selected}"><strong>${esc(r.listingTitle)}</strong><span>${esc(r.city)} · ${esc(r.propertyStatus)}</span></button>`).join('') : '<p class="muted">No properties yet. Add a listing to get started.</p>';
+        for (const button of document.querySelectorAll('.owner-property')) action(button, () => edit(button.dataset.id));
     }
-}
-
-function renderDates() {
-    for (const [key, selector] of [['blocked', '#blocked-dates'], ['bookings', '#booked-dates']]) {
-        const list = document.querySelector(selector);
-        list.replaceChildren();
-        if (!draft[key].length) {
-            const item = document.createElement('li');
-            item.textContent = key === 'blocked' ? 'No dates blocked.' : 'No booked stays for this property.';
-            list.append(item);
+    async function edit(id) {
+        const run = ++editGeneration;
+        let r = {}, privateDetails = {};
+        if (id) [r, privateDetails] = await Promise.all([api(`/rentals/${id}`), api(`/rentals/${id}/private`)]);
+        if (run !== editGeneration) return;
+        selected = id || null;
+        for (const button of document.querySelectorAll('.owner-property')) button.setAttribute('aria-pressed', String(button.dataset.id === id));
+        const data = { ...r, ...privateDetails };
+        $('#editor').innerHTML = `<section class="panel"><div class="row"><h2>${id ? 'Edit your listing' : 'Create a new listing'}</h2>${id ? `<a class="text-link" href="booking.html?id=${esc(id)}">View listing</a>` : ''}</div><form id="rental-form" class="stack">${groups.map(([title, fields], i) => `<details ${i === 0 ? 'open' : ''}><summary>${title}</summary><div class="form-grid">${fields.map(([name, label, options]) => field(name, label, { ...options, value: data[name] ?? options.value ?? '' })).join('')}</div></details>`).join('')}<label class="check"><input type="checkbox" name="instantBookingEnabled" ${r.instantBookingEnabled !== false ? 'checked' : ''}>Instant booking (otherwise you must confirm each request)</label><fieldset><legend>Amenities</legend><div class="chips">${amenities.map(a => `<label class="check"><input type="checkbox" data-amenity value="${esc(a.amenityId)}" ${r.amenities?.some(item => item.amenityId === a.amenityId) ? 'checked' : ''}>${esc(a.name)}</label>`).join('')}</div></fieldset><details><summary>Seasonal rates</summary><p class="small muted">Overrides nightly and weekend rates. End dates are exclusive; ranges may not overlap.</p><div id="seasons"></div><button id="add-season" type="button" class="link-button">+ Add seasonal rate</button></details><p class="small muted">Optional numeric fields left blank stay unchanged when editing. To hide a listing without losing booking history, choose Draft or Archive.</p><p data-feedback hidden></p><div class="actions"><button type="submit" class="button primary">${id ? 'Save changes' : 'Create listing'}</button>${id ? '<button type="button" class="button danger" id="archive">Archive listing</button>' : ''}</div></form></section>${id ? '<section class="panel stack" id="media-tools"></section><section class="panel stack" id="calendar-tools"></section><section class="panel stack"><h2>Reservations</h2><p class="small muted">Confirm requests, record paid guest check-ins, and complete stays after checkout. Date and payment requirements are checked by the service.</p><div id="host-bookings" class="stack"></div><div id="host-booking-pages" class="pager"></div></section><section class="panel"><h2>Guest reviews</h2><div id="host-reviews"></div></section>' : ''}`;
+        // Time inputs need HH:mm or HH:mm:ss; the API returns HH:mm:ss.
+        let seasonIndex = 0;
+        function seasonRow(s = {}) {
+            const row = document.createElement('div'); row.className = 'season-row';
+            const n = ++seasonIndex;
+            row.innerHTML = `${field(`seasonStart${n}`, 'Start', { type: 'date', required: true, value: s.startDate || '' })}${field(`seasonEnd${n}`, 'End (exclusive)', { type: 'date', required: true, value: s.endDate || '' })}${field(`seasonPrice${n}`, 'Nightly rate ($)', { ...numeric(.01, 1000000, s.nightlyRate || '', '.01'), required: true })}<button type="button" class="link-button">Remove</button>`;
+            $('button', row).onclick = () => row.remove(); $('#seasons').append(row);
         }
-        draft[key].sort((a, b) => a.start.localeCompare(b.start)).forEach((range, index) => {
-            const item = document.createElement('li');
-            const label = `${formatDate(range.start)} – ${formatDate(range.end)}`;
-            const text = document.createElement('span');
-            text.textContent = label;
-            item.append(text);
-            if (key === 'blocked') {
-                const remove = document.createElement('button');
-                remove.type = 'button';
-                remove.className = 'owner-remove';
-                remove.textContent = 'Remove';
-                remove.setAttribute('aria-label', `Remove blocked dates ${label}`);
-                remove.addEventListener('click', () => {
-                    draft.blocked.splice(index, 1);
-                    dirty = true;
-                    renderDates();
-                    document.querySelector('#block-dates').focus();
-                });
-                item.append(remove);
-            }
-            list.append(item);
+        r.seasonalRates?.forEach(seasonRow); $('#add-season').onclick = () => seasonRow();
+        const form = $('#rental-form');
+        // Open any collapsed group containing an invalid field before browser validation focuses it.
+        form.addEventListener('invalid', event => { for (let el = event.target.parentElement; el && el !== form; el = el.parentElement) if (el.tagName === 'DETAILS') el.open = true; }, true);
+        bindForm(form, async (input, f) => {
+            const body = {};
+            for (const [, fields] of groups) for (const [name] of fields) if (input[name] !== null && input[name] !== undefined) body[name] = input[name];
+            body.instantBookingEnabled = input.instantBookingEnabled;
+            body.amenityIds = [...f.querySelectorAll('[data-amenity]:checked')].map(a => a.value);
+            body.seasonalRates = [...f.querySelectorAll('.season-row')].map(row => { const fields = row.querySelectorAll('input'); return { startDate: fields[0].value, endDate: fields[1].value, nightlyRate: Number(fields[2].value) }; });
+            for (const name of ['checkInWindowStart', 'checkInWindowEnd', 'checkOutWindowStart', 'checkOutWindowEnd']) if (body[name].length === 5) body[name] += ':00';
+            if (body.minimumStayNights > body.maximumStayNights) throw new Error('Maximum nights must be at least the minimum.');
+            const saved = await api(id ? `/rentals/${id}` : '/rentals', { method: id ? 'PATCH' : 'POST', body });
+            selected = saved.rentalId; await refreshList(); await edit(saved.rentalId);
+            notice($('#page-feedback'), saved.propertyStatus === 'Active' ? 'Listing saved and visible in Explore.' : 'Draft saved. Set visibility to Active when you’re ready for bookings.', 'success');
         });
+        if (!id) return;
+        action($('#archive'), async () => { if (!confirm('Hide this listing from search? Existing bookings and payment history will remain.')) return; await api(`/rentals/${id}`, { method: 'DELETE' }); await refreshList(); await edit(id); notice($('#page-feedback'), 'Listing archived as a draft.', 'success'); });
+        await Promise.all([media(id), calendar(id, r), reservations(id, r), reviews(id)]);
     }
-}
-
-function openProperty(property) {
-    selectedId = property?.id || null;
-    draft = property ? structuredClone(property) : { name: '', location: '', price: '', guests: 2, bedrooms: 1, baths: 1, description: '', amenities: '', availability: 'available', blocked: [], bookings: [] };
-    form.reset();
-    for (const key of ['name', 'location', 'price', 'guests', 'bedrooms', 'baths', 'description', 'amenities', 'availability']) {
-        form.elements.namedItem(key).value = draft[key];
+    async function media(id) {
+        const list = await all(`/rentals/${id}/photos`);
+        if (selected !== id) return;
+        $('#media-tools').innerHTML = `<h2>Listing photos</h2><div class="gallery">${list.map(p => `<div>${photo(p.imageUrl, p.caption)}<p>${esc(p.caption)}</p><button class="link-button" type="button" data-delete-photo="${esc(p.photoId)}">Remove photo</button></div>`).join('')}</div><form id="photo-form" class="stack">${field('imageUrl', 'Photo URL', { type: 'url', required: true, maxLength: 2048, help: 'Use an HTTP(S) image URL. File uploads are not supported.' })}<div class="form-grid">${field('caption', 'Caption', {})}${field('displayOrder', 'Display order', { ...numeric(0, 1000, list.length), required: true })}</div><p data-feedback hidden></p><button class="button secondary" type="submit">Add photo</button></form>`;
+        bindForm($('#photo-form'), async data => { await api(`/rentals/${id}/photos`, { method: 'POST', body: data }); await media(id); });
+        for (const b of document.querySelectorAll('[data-delete-photo]')) action(b, async () => { if (!confirm('Remove this photo from the listing?')) return; await api(`/rentals/${id}/photos/${b.dataset.deletePhoto}`, { method: 'DELETE' }); await media(id); });
     }
-    document.querySelector('#editor-title').textContent = property ? property.name : 'Add a new property';
-    document.querySelector('#editor-label').textContent = property ? 'Listing details' : 'Grow your collection';
-    dirty = false;
-    renderList();
-    renderDates();
-}
-
-form.addEventListener('input', () => { dirty = true; });
-document.querySelector('#add-property').addEventListener('click', () => {
-    if (mayDiscard()) { openProperty(null); document.querySelector('#property-name').focus(); }
-});
-document.querySelector('#cancel-edit').addEventListener('click', () => {
-    if (mayDiscard()) openProperty(properties.find(p => p.id === selectedId) || properties[0]);
-});
-document.querySelector('#block-dates').addEventListener('click', () => {
-    const start = document.querySelector('#block-start');
-    const end = document.querySelector('#block-end');
-    const range = { start: start.value, end: end.value };
-    if (!validRange(range)) {
-        status.textContent = 'Choose both blocked dates, with checkout after the start date.';
-        (!start.value ? start : end).focus();
-        return;
+    async function calendar(id, r) {
+        const start = today(r.propertyTimeZone);
+        $('#calendar-tools').innerHTML = `<h2>Manage availability</h2><form id="calendar-form" class="stack"><div class="form-grid">${field('start', 'View from', { type: 'date', value: start, required: true })}${field('end', 'View until (exclusive)', { type: 'date', value: addDays(start, 30), required: true })}</div><p data-feedback hidden></p><button class="button secondary" type="submit">View dates</button></form><div id="calendar-days" class="calendar-days"></div><form id="block-form" class="stack"><h3>Block or reopen a date</h3><div class="form-grid">${field('date', 'Date', { type: 'date', required: true, min: start })}${field('isBlocked', 'Availability', { options: [['true', 'Block this date'], ['false', 'Remove manual block']] })}</div>${field('blockedReason', 'Reason (private)', { maxLength: 500 })}<p class="small muted">A reserved day cannot be blocked or reopened manually.</p><p data-feedback hidden></p><button class="button secondary" type="submit">Update date</button></form>`;
+        async function days() {
+            const f = $('#calendar-form'), a = f.elements.start.value, b = f.elements.end.value;
+            const list = await api(`/rentals/${id}/availability?start=${a}&end=${b}`);
+            if (selected !== id) return;
+            $('#calendar-days').innerHTML = list.map(d => `<div class="calendar-day ${d.availabilityStatus === 'Available' ? '' : 'unavailable'}"><strong>${date(d.date)}</strong><br>${esc(d.availabilityStatus)}</div>`).join('');
+        }
+        bindForm($('#calendar-form'), days);
+        bindForm($('#block-form'), async (d, form) => { await api(`/rentals/${id}/availability/${d.date}`, { method: 'PUT', body: { isBlocked: d.isBlocked === 'true', blockedReason: d.blockedReason } }); notice($('[data-feedback]', form), 'Availability updated.', 'success'); await days(); });
+        await days();
     }
-    if ([...draft.bookings, ...draft.blocked].some(existing => overlaps(existing, range))) {
-        status.textContent = 'Those dates overlap a booked stay or another blocked period. Choose an open date range.';
-        start.focus();
-        return;
+    async function reservations(id, r, page = 1) {
+        const result = await api(`/rentals/${id}/bookings?page=${page}&pageSize=5`);
+        if (selected !== id) return;
+        $('#host-bookings').innerHTML = result.items.length ? result.items.map(b => `<article class="panel booking-record" id="host-${esc(b.bookingId)}">Loading reservation…</article>`).join('') : '<p class="muted">Your guest reservations will appear here.</p>';
+        await Promise.all(result.items.map(b => bookingRecord(b, $(`#host-${b.bookingId}`), true, r)));
+        if (selected === id) pager($('#host-booking-pages'), result, page => reservations(id, r, page));
     }
-    draft.blocked.push(range);
-    dirty = true;
-    start.value = '';
-    end.value = '';
-    renderDates();
-    status.textContent = 'Blocked dates added to this draft. Save property to keep them.';
+    async function reviews(id) {
+        const list = await all(`/rentals/${id}/reviews`);
+        if (selected !== id) return;
+        $('#host-reviews').innerHTML = list.length ? list.map(review => `<div data-review="${esc(review.reviewId)}">${reviewCard(review)}<form class="stack">${field(`response-${review.reviewId}`, 'Your response', { type: 'textarea', maxLength: 4000, value: review.hostResponse || '', required: true })}<p data-feedback hidden></p><button class="button secondary" type="submit">Save response</button></form></div>`).join('') : '<p class="muted">Reviews appear after guests complete their stays.</p>';
+        for (const row of document.querySelectorAll('[data-review]')) bindForm($('form', row), async (_, form) => { await api(`/reviews/${row.dataset.review}/host-response`, { method: 'PUT', body: { hostResponse: $('textarea', form).value.trim() } }); await reviews(id); });
+    }
+    action($('#add-property'), () => edit(null));
+    await refreshList();
+    if (rentals.length) await edit(rentals[0].rentalId); else await edit(null);
 });
 
-form.addEventListener('submit', event => {
-    event.preventDefault();
-    if (document.querySelector('#block-start').value || document.querySelector('#block-end').value) {
-        status.textContent = 'Add the blocked date range or clear both date fields before saving.';
-        document.querySelector('#block-dates').focus();
-        return;
-    }
-    const saved = { ...draft, id: selectedId || `property-${crypto.randomUUID()}` };
-    for (const key of ['name', 'location', 'description', 'amenities', 'availability']) saved[key] = form.elements.namedItem(key).value.trim();
-    if (!saved.name || !saved.location || !saved.description) {
-        status.textContent = 'Enter a property name, location, and description; these cannot be only spaces.';
-        return;
-    }
-    for (const key of ['price', 'guests', 'bedrooms', 'baths']) saved[key] = Number(form.elements.namedItem(key).value);
-    const next = selectedId ? properties.map(p => p.id === selectedId ? saved : p) : [...properties, saved];
-    properties = next;
-    openProperty(saved);
-    status.textContent = `${saved.name} saved for this page session. Changes will be lost when the page is reloaded.`;
-});
-window.addEventListener('beforeunload', event => {
-    if (dirty) { event.preventDefault(); event.returnValue = ''; }
-});
-openProperty(properties[0]);
+window.TTown.owner = {  };
+})();
