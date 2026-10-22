@@ -3,71 +3,24 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Book your stay | T-Town Rentals</title>
-    <link rel="stylesheet" href="resources/styles/styles.css">
-    <script src="resources/scripts/booking.js" defer></script>
+    <meta name="description" content="Explore T-Town Rentals, reserve your next stay, and manage your rental properties.">
+    <meta name="referrer" content="strict-origin-when-cross-origin">
+    <title>Your next stay | T-Town Rentals</title>
+    <link rel="stylesheet" href="Resources/Styles/styles.css">
+    <link rel="stylesheet" href="Resources/Styles/client.css">
+    <script defer src="Resources/Scripts/api.js"></script>
+    <script defer src="Resources/Scripts/ui.js"></script>
+    <script defer src="Resources/Scripts/booking.js"></script>
 </head>
-<body>
-    <header class="site-header container">
-        <a class="brand" href="index.html">T-Town Rentals</a>
-        <nav aria-label="Main navigation">
-            <a href="index.html">Home</a>
-            <a href="results.html">Rentals</a>
-            <a href="index.html#contact">Contact</a>
-        </nav>
-    </header>
+<body data-page="booking">
+    <a class="skip-link" href="#app">Skip to content</a>
+    <header class="site-header container"></header>
     <main>
-        <section class="results-hero">
-            <div class="container">
-                <a class="text-link" href="results.html">&larr; Back to rentals</a>
-                <span class="eyebrow">Your T-Town getaway</span>
-                <h1>Book your stay.</h1>
-                <p>Plan your dates and fill in your guest details.</p>
-                <p class="preview-note" id="booking-preview">Preview only. This form does not submit information, reserve a property, or charge a card. Use sample details.</p>
-            </div>
-        </section>
-        <div class="container booking-layout">
-            <div class="booking-form" role="form" aria-label="Booking preview" aria-describedby="booking-preview">
-                <fieldset>
-                    <legend>Your stay</legend>
-                    <div class="booking-fields">
-                        <div class="search-field"><label for="booking-check-in">Check-in</label><input id="booking-check-in" type="date"></div>
-                        <div class="search-field"><label for="booking-check-out">Check-out</label><input id="booking-check-out" type="date"></div>
-                        <div class="search-field"><label for="booking-guests">Number of guests</label><input id="booking-guests" type="number" min="1" step="1" placeholder="2"></div>
-                    </div>
-                </fieldset>
-                <fieldset>
-                    <legend>Guest details</legend>
-                    <div class="booking-fields">
-                        <div class="search-field booking-full"><label for="booking-name">Full name</label><input id="booking-name" type="text" autocomplete="off" placeholder="Alex Taylor"></div>
-                        <div class="search-field"><label for="booking-email">Email address</label><input id="booking-email" type="email" autocomplete="off" placeholder="alex@example.com"></div>
-                        <div class="search-field"><label for="booking-phone">Phone number</label><input id="booking-phone" type="tel" autocomplete="off" placeholder="(205) 555-0123"></div>
-                    </div>
-                </fieldset>
-                <fieldset>
-                    <legend>Credit card information</legend>
-                    <p class="input-help">Payment preview only. Enter sample information, not real card details.</p>
-                    <div class="booking-fields">
-                        <div class="search-field booking-full"><label for="card-name">Name on card</label><input id="card-name" type="text" autocomplete="off" placeholder="Alex Taylor"></div>
-                        <div class="search-field booking-full"><label for="card-number">Card number</label><input id="card-number" type="text" inputmode="numeric" autocomplete="off" maxlength="23" placeholder="0000 0000 0000 0000"></div>
-                        <div class="search-field"><label for="card-expiry">Expiration date</label><input id="card-expiry" type="text" inputmode="numeric" autocomplete="off" maxlength="5" placeholder="MM/YY"></div>
-                        <div class="search-field"><label for="card-code">Security code (CVV)</label><input id="card-code" type="password" inputmode="numeric" autocomplete="off" maxlength="4" placeholder="123"></div>
-                        <div class="search-field"><label for="billing-zip">Billing ZIP / postal code</label><input id="billing-zip" type="text" autocomplete="off" placeholder="35401"></div>
-                    </div>
-                </fieldset>
-                <button class="button search-button" type="button" disabled aria-describedby="booking-preview">Confirm booking (coming soon)</button>
-            </div>
-            <aside class="match-preview booking-summary" aria-labelledby="booking-property">
-                <span class="eyebrow">Your selected rental</span>
-                <h2 id="booking-property">Choose your rental</h2>
-                <p class="match-location" id="booking-location">Select a property from our rental listings.</p>
-                <p class="match-price" id="booking-price"></p>
-                <p id="booking-capacity"></p>
-                <p class="preview-note">Sample listing. Availability, total pricing, and payment processing are coming soon.</p>
-                <a class="text-link" href="results.html">Explore rentals</a>
-            </aside>
-        </div>
+        <div class="container"><p id="page-feedback" hidden role="alert"></p></div>
+        <div id="app" class="container page-content" aria-live="polite">Loading?</div>
+        <noscript><p class="container notice">Enable JavaScript to search rentals and manage bookings.</p></noscript>
     </main>
-    <footer class="container site-footer"><p>&copy; 2026 T-Town Rentals</p><p>Booking preview</p></footer>
+    <footer class="site-footer container"></footer>
+    <dialog id="connection-dialog" aria-label="Connection settings"></dialog>
 </body>
 </html>

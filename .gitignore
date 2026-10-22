@@ -1,0 +1,7 @@
+**/bin/
+**/obj/
+**/__pycache__/
+.vs/
+*.user
+**/node_modules/
+Client.Tests/artifacts/
