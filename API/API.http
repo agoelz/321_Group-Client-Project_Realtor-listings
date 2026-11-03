@@ -1,3 +1,8 @@
+# Manual HTTP examples for an IDE REST client. Each ### section is a separate request.
+# Replace the variables with values from your running API; login returns the access token.
+# The requests are examples to send manually, not code executed at application startup.
+
+# Base URL and placeholders reused as {{variable}} below.
 @API_HostAddress = https://localhost:7057
 @token = paste-access-token-here
 @rentalId = paste-rental-guid-here
@@ -26,16 +31,19 @@ Content-Type: application/json
   "password": "Local-example-password-123!"
 }
 
+# Authorization carries the token; the server derives the customer ID from it.
 ### Own profile
 GET {{API_HostAddress}}/api/customers/me
 Authorization: Bearer {{token}}
 
+# The URL query parameters bind to RentalSearchRequest; no JSON body or login is needed.
 ### Public search
 GET {{API_HostAddress}}/api/rentals?city=Tuscaloosa&guests=2&page=1&pageSize=20
 
 ### Amenities
 GET {{API_HostAddress}}/api/amenities
 
+# The JSON body matches BookingCreateRequest. The server chooses customer identity and calculates money.
 ### Create a booking: replace dates with future dates and use a different account from the host
 POST {{API_HostAddress}}/api/bookings
 Authorization: Bearer {{token}}
@@ -49,6 +57,7 @@ Content-Type: application/json
   "guestConfirmation": true
 }
 
+# The booking ID comes from a previous create response; the server determines the outstanding amount.
 ### Simulated payment only; no real funds move
 POST {{API_HostAddress}}/api/bookings/{{bookingId}}/payments
 Authorization: Bearer {{token}}

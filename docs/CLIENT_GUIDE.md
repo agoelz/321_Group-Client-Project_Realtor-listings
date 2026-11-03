@@ -1,8 +1,12 @@
 # T-Town Rentals client
 
-The existing `Client` folder is the frontend. It uses plain HTML, CSS, and ordinary JavaScript scripts with no runtime npm dependencies or build step. `Resources/Styles/styles.css` is preserved; `client.css` adds responsive forms, dashboards, feedback, and layouts using the same blue-and-cream design. Asset paths match the existing capitalized `Resources/Styles` and `Resources/Scripts` directories, including on case-sensitive servers.
+The existing `Client` folder is the frontend. It uses plain HTML, CSS, and ordinary JavaScript scripts with no runtime npm dependencies or build step. `Client/Resources/Styles/styles.css` contains all shared and responsive styles, with base rules followed by application rules in their original cascade order. Asset paths match the existing capitalized `Resources/Styles` and `Resources/Scripts` directories, including on case-sensitive servers.
+
+The frontend is consolidated into one HTML file, `index.html`, and one JavaScript file, `Resources/Scripts/app.js`. The script contains the router, API/session helpers, shared UI helpers, and all page renderers. See [the code walkthrough](CODE_WALKTHROUGH.md#client-structure) for the main functions in each page.
 
 ## Start locally
+
+Run commands from the repository root unless a step says otherwise.
 
 Start the API from the repository directory:
 
@@ -10,7 +14,7 @@ Start the API from the repository directory:
 dotnet run --project API/API.csproj --launch-profile http
 ```
 
-Then double-click `Client/index.html` to open it directly in Microsoft Edge or Chrome. No frontend server, Python, Live Server, npm installation, or build step is required. The pages use ordered, deferred classic scripts with shared helpers under `window.TTown`.
+Then double-click `Client/index.html` to open it directly in Microsoft Edge or Chrome. No frontend server, Python, Live Server, npm installation, or build step is required. The page loads one deferred classic script. Hash routes switch views within the same document and support bookmarks, refresh, and browser back/forward navigation.
 
 Keep the API running during your demonstration. The frontend still uses real API records: create an account and publish a rental through Host dashboard, then use a separate guest account to demonstrate booking. API data resets when the API stops.
 
@@ -22,11 +26,11 @@ For the HTTPS API profile, trust its development certificate and choose `https:/
 
 | Page | Behavior |
 | --- | --- |
-| `index.html`, `results.html` | Live paginated rental search by city, guest capacity, date range, base nightly price, and amenities. Uses actual rental photos when available; never invents available properties. |
-| `booking.html?id=<rentalId>` | Rental details, photo gallery, rules, guest reviews, favorite saving, availability checks, estimated pricing, and reservation creation. The exact price comes from the booking response, not client totals. |
-| `account.html` | Registration, login, profile editing, favorite removal, and in-app notification records. Successful login returns to the originating page when applicable. |
-| `stays.html` | Paginated bookings and exact price snapshots; simulated payment and failure attempts, payment/refund history, cancellation, eligible arrival instructions, and completed-stay reviews/comment editing. |
-| `owner.html` | Host profile setup/editing; owned listings, publishing/drafting/archiving, all listing fields, amenities, seasonal rates, private operational details, photo URLs, manual date blocks, guest reservations and decisions, and review responses. |
+| `index.html`, `index.html#/search` | Live paginated rental search by city, guest capacity, date range, base nightly price, and amenities. Uses actual rental photos when available; never invents available properties. |
+| `index.html#/booking?id=<rentalId>` | Rental details, photo gallery, rules, guest reviews, favorite saving, availability checks, estimated pricing, and reservation creation. The exact price comes from the booking response, not client totals. |
+| `index.html#/account` | Registration, login, profile editing, favorite removal, and in-app notification records. Successful login returns to the originating page when applicable. |
+| `index.html#/stays` | Paginated bookings and exact price snapshots; simulated payment and failure attempts, payment/refund history, cancellation, eligible arrival instructions, and completed-stay reviews/comment editing. |
+| `index.html#/owner` | Host profile setup/editing; owned listings, publishing/drafting/archiving, all listing fields, amenities, seasonal rates, private operational details, photo URLs, manual date blocks, guest reservations and decisions, and review responses. |
 
 Create a host account/profile and at least one Active listing to populate search. Use a separate guest account to book it. The old sample-property and keyword-based “AI planner” behavior has been removed because those features are not supplied by this API.
 
@@ -44,23 +48,23 @@ Create a host account/profile and at least one Active listing to populate search
 
 ## Browser acceptance tests
 
-The tests start a separate API and static server on temporary loopback ports and stop both when finished. They exercise UI actions against real API endpoints and save ignored screenshots in `Client.Tests/artifacts/`.
+The tests start a separate API and static server on temporary loopback ports and stop both when finished. They exercise UI actions against real API endpoints and save ignored screenshots in `Tests/Client.Tests/artifacts/`.
 
 From the repository directory:
 
 ```powershell
 dotnet build API/API.csproj
-npm.cmd ci --prefix Client.Tests
-node Client.Tests/browser.test.mjs --file
-node Client.Tests/browser.test.mjs
+npm.cmd ci --prefix Tests/Client.Tests
+node Tests/Client.Tests/browser.test.mjs --file
+node Tests/Client.Tests/browser.test.mjs
 ```
 
 The test runner uses installed Microsoft Edge on Windows when available. Elsewhere, install the matching Playwright Chromium browser first:
 
 ```powershell
-cd Client.Tests
+cd Tests/Client.Tests
 npx playwright install chromium
 cd ..
 ```
 
-Node.js is needed for tests only. The test suite covers host/guest registration, host profile and rental creation, date blocking, search, favorites, booking and server pricing, simulated payment/refund, rejected lifecycle transitions, profile updates, escaped untrusted content, responsive viewports, and expired sessions. API service and HTTP tests remain separately available under `API.Tests`.
+Node.js is needed for tests only. The test suite covers host/guest registration, host profile and rental creation, date blocking, search, favorites, booking and server pricing, simulated payment/refund, rejected lifecycle transitions, profile updates, escaped untrusted content, responsive viewports, and expired sessions. API service and HTTP tests remain separately available under `Tests/API.Tests`.

@@ -267,7 +267,7 @@ Create integration or focused service tests where feasible. At minimum, cover:
 
 ## Documentation and delivery
 
-Update `README.md` with:
+Update `../docs/README.md` with:
 
 - Prerequisites and exact `dotnet restore`, `dotnet build`, and `dotnet run` commands; any configuration needed for authentication; how to test using Swagger/OpenAPI or HTTP requests.
 - Clear statement: **all entity data is stored only in memory and is lost when the API restarts**. No MySQL/EF Core/database configuration is used in this version.

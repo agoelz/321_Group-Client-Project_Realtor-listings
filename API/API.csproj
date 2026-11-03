@@ -1,13 +1,22 @@
+<!-- MSBuild project definition: the SDK supplies the build rules and framework defaults. -->
 <Project Sdk="Microsoft.NET.Sdk.Web">
 
   <PropertyGroup>
+    <!-- Compile for .NET 10; install a compatible SDK before building. -->
     <TargetFramework>net10.0</TargetFramework>
+    <!-- Enable compiler checks for possibly null references. -->
     <Nullable>enable</Nullable>
+    <!-- Automatically import common namespaces so source files need fewer using directives. -->
     <ImplicitUsings>enable</ImplicitUsings>
+    <!-- Identify the development secret store; this identifier is not itself a password. -->
+    <UserSecretsId>595dcde9-114e-4383-8a97-2bbe269b30bc</UserSecretsId>
   </PropertyGroup>
 
   <ItemGroup>
+    <!-- Provide development-time OpenAPI endpoint/schema generation. -->
     <PackageReference Include="Microsoft.AspNetCore.OpenApi" Version="10.0.12" />
+    <!-- Provide the driver used by the separate MySQL AmenityRepository. -->
+    <PackageReference Include="MySqlConnector" Version="2.6.2" />
   </ItemGroup>
 
 </Project>

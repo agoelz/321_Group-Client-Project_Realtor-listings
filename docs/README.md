@@ -1,5 +1,9 @@
 # 321_Group-Client-Project_Realtor-listings
 
+All project guides live in this folder. Commands below run from the repository root unless otherwise stated.
+
+For a guided reading order, request traces, and explanations of the C#/JavaScript syntax, see [CODE_WALKTHROUGH.md](CODE_WALKTHROUGH.md). The source files also contain comments explaining their methods and major blocks.
+
 DO NOT PUSH/COMMIT INTO MAIN
 
 MAKE BRANCH FOLDERS BEFORE COMMITING THE CHANGE
@@ -16,15 +20,19 @@ From this repository directory, start the API:
 dotnet run --project API/API.csproj --launch-profile http
 ```
 
-Then **double-click `Client/index.html`** to open the site in Edge or Chrome. No frontend server, Python command, or Live Server is needed. Keep the API running for account, rental, and booking actions. The client uses ordinary deferred scripts that work directly from disk; it also still works when served over HTTP.
+Then **double-click `Client/index.html`** to open the site in Edge or Chrome. No frontend server, Python command, or Live Server is needed. Keep the API running for account, rental, and booking actions. The client uses one HTML shell and one deferred JavaScript file with hash-based routing that works directly from disk; it also still works when served over HTTP.
 
 Locally opened pages connect to `http://localhost:5291` by default. The footer's **Connection settings** lets you select a different API address. Direct-file guest/host workflows are browser-tested in Edge. For the HTTPS API profile, trust the development certificate and choose `https://localhost:7057` in Connection settings.
 
 Start by creating an account, opening **Host dashboard**, creating a host profile, and publishing a rental with visibility **Active**. Then sign out and register a different guest account to book it—hosts cannot reserve their own properties. There are no preloaded demo rentals. Guest and host browser tests use temporary accounts and data in their own API process.
 
-The client includes search and amenity filters, rental details and availability, registration/login, profile editing, favorites, notifications, booking requests, price snapshots, simulated payments/failures/refunds, cancellations, arrival instructions, completed-stay reviews, and host listing/profile/photo/seasonal-rate/calendar/reservation/review-response tools. See [Client/README.md](Client/README.md) for page details, limitations, and browser-test instructions.
+The client includes search and amenity filters, rental details and availability, registration/login, profile editing, favorites, notifications, booking requests, price snapshots, simulated payments/failures/refunds, cancellations, arrival instructions, completed-stay reviews, and host listing/profile/photo/seasonal-rate/calendar/reservation/review-response tools. See [Client guide](CLIENT_GUIDE.md) for page details, limitations, and browser-test instructions.
 
-**All entity data is stored only in memory and is lost when the API restarts.** This version uses no MySQL, EF Core, database configuration, migrations, or persistent entity files. Authentication keys are also memory-only, so restarting invalidates all access tokens. Only five amenity names are seeded; there are no demo accounts or passwords.
+**All entity data is stored only in memory and is lost when the API restarts.** The application services use the in-memory store, not MySQL or EF Core. The separately registered MySQL amenity example still requires a `ConnectionStrings:RealtorDb` setting at startup, but current endpoints do not query it. See [the driver guide](MYSQL_DRIVER_GUIDE.md) for that existing configuration. Authentication keys are also memory-only, so restarting invalidates all access tokens. Only five amenity names are seeded; there are no demo accounts or passwords.
+
+### Code organization
+
+Services follow a load/check/change/respond flow inside the store lock. Named query helpers in `API/Data` handle common lookups. Response mapping receives its data explicitly, `RentalValidation` handles listing checks, and `BookingPriceCalculator` handles pricing. Client scripts separate large markup functions from request and event handling. See [CODE_WALKTHROUGH.md](CODE_WALKTHROUGH.md#service-and-data-responsibilities) for the file map and examples.
 
 ### Run and test
 
@@ -43,22 +51,22 @@ OpenAPI JSON is available at `https://localhost:7057/openapi/v1.json` in Develop
 Run the dependency-light service acceptance executable (it exits nonzero on failure):
 
 ```powershell
-dotnet restore API.Tests/API.Tests.csproj
-dotnet build API.Tests/API.Tests.csproj --no-restore
-dotnet run --project API.Tests/API.Tests.csproj --no-build
+dotnet restore Tests/API.Tests/API.Tests.csproj
+dotnet build Tests/API.Tests/API.Tests.csproj --no-restore
+dotnet run --project Tests/API.Tests/API.Tests.csproj --no-build
 ```
 
 With Python 3 installed, run the HTTP acceptance suite:
 
 ```powershell
-python API.Tests/http_smoke.py
+python Tests/API.Tests/http_smoke.py
 ```
 
 The HTTP suite starts its own API on an unused loopback port, tests real HTTP authentication and concurrent requests, restarts it to verify data/key loss, and stops its process. Build `API` in Debug first. Neither test suite needs a database. These are assertion-based executable tests, not an xUnit/MSTest project; use the commands above rather than expecting `dotnet test` to discover them.
 
 ### Authentication and ownership
 
-Register at `POST /api/auth/register`, then log in at `POST /api/auth/login`. Passwords must contain 12–128 characters and are hashed using ASP.NET Core Identity's `PasswordHasher<Customer>`. Emails are trimmed and normalized for uniqueness. Login returns a `LoginResponse` containing `tokenType`, `accessToken`, and `expiresIn` (3600 seconds). Tokens are opaque ASP.NET Core bearer tokens, not JWTs. No signing secret or connection string needs configuration. There is no refresh/logout endpoint: discard the token to log out locally, and log in again after expiration. Registration and login share a per-IP limit of 30 requests per minute.
+Register at `POST /api/auth/register`, then log in at `POST /api/auth/login`. Passwords must contain 12–128 characters and are hashed using ASP.NET Core Identity's `PasswordHasher<Customer>`. Emails are trimmed and normalized for uniqueness. Login returns a `LoginResponse` containing `tokenType`, `accessToken`, and `expiresIn` (3600 seconds). Tokens are opaque ASP.NET Core bearer tokens, not JWTs. The bearer-token authentication itself requires no signing-secret configuration. There is no refresh/logout endpoint: discard the token to log out locally, and log in again after expiration. Registration and login share a per-IP limit of 30 requests per minute.
 
 Every authenticated customer can create one host profile. `Host.CustomerId` links that profile to the authenticated identity; clients cannot supply the owner ID. A host can manage only rentals belonging to that profile. Host and customer models remain separate; a production identity system could unify profile roles and add host verification. Public host responses omit email and phone; the owner can retrieve them using `GET /api/hosts/me`.
 
