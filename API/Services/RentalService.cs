@@ -44,7 +44,7 @@ public sealed class RentalService(IAppDataStore store, TimeProvider clock)
         Validate(db, r, request.AmenityIds, request.SeasonalRates);
         r.LastUpdatedDate = clock.GetUtcNow();
         if (r.PropertyStatus == PropertyStatus.Active) r.PublishedDate ??= clock.GetUtcNow();
-        db.Remove(existing); db.Add(r); Assign(db, id, request.AmenityIds, request.SeasonalRates);
+        db.Replace(existing, r); Assign(db, id, request.AmenityIds, request.SeasonalRates);
         return Mapping.Detail(db, r);
     });
     public void Archive(Guid caller, Guid id) => store.Execute(db =>

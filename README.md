@@ -24,7 +24,40 @@ Start by creating an account, opening **Host dashboard**, creating a host profil
 
 The client includes search and amenity filters, rental details and availability, registration/login, profile editing, favorites, notifications, booking requests, price snapshots, simulated payments/failures/refunds, cancellations, arrival instructions, completed-stay reviews, and host listing/profile/photo/seasonal-rate/calendar/reservation/review-response tools. See [Client/README.md](Client/README.md) for page details, limitations, and browser-test instructions.
 
-**All entity data is stored only in memory and is lost when the API restarts.** This version uses no MySQL, EF Core, database configuration, migrations, or persistent entity files. Authentication keys are also memory-only, so restarting invalidates all access tokens. Only five amenity names are seeded; there are no demo accounts or passwords.
+### Database (MySQL)
+
+The API stores data in **MySQL** through EF Core (Oracle's `MySql.EntityFrameworkCore` provider) when a `RentalDb` connection string is configured. **Without a connection string it falls back to the in-memory store**, where all data and login tokens are lost on restart. The startup log prints which one is active (`Data store: MySQL` or `Data store: in-memory`).
+
+One-time setup (MySQL 8.0 or newer):
+
+1. Install MySQL (for example `brew install mysql && brew services start mysql` on macOS, or the MySQL Installer on Windows).
+2. Create a database and a user for the app in the MySQL shell or Workbench:
+
+   ```sql
+   CREATE DATABASE rental_booking CHARACTER SET utf8mb4;
+   CREATE USER 'rental_app'@'localhost' IDENTIFIED BY 'choose-a-password';
+   GRANT ALL PRIVILEGES ON rental_booking.* TO 'rental_app'@'localhost';
+   ```
+
+3. Store the connection string in .NET user-secrets (kept outside the repository, so passwords are never committed):
+
+   ```powershell
+   dotnet user-secrets --project API set "ConnectionStrings:RentalDb" "server=localhost;port=3306;database=rental_booking;user=rental_app;password=choose-a-password"
+   ```
+
+   The `ConnectionStrings__RentalDb` environment variable works too.
+4. Run the API. In Development, pending migrations are applied automatically at startup (`Database:ApplyMigrationsOnStartup` in `appsettings.Development.json`), which creates the tables and seeds the five amenities. To apply them by hand instead:
+
+   ```powershell
+   dotnet tool restore
+   dotnet ef database update --project API
+   ```
+
+In MySQL mode, data and login-token keys (the `DataProtectionKeys` table) survive restarts, so tokens stay valid until they expire. All foreign keys use `ON DELETE RESTRICT`, so historical bookings and payments can't be cascade-deleted. Each request's data work runs in one SERIALIZABLE transaction (retried on deadlock), which prevents double-booking even with several API instances.
+
+**Changing the schema:** after editing `API/Models/Entities.cs` or `API/Data/AppDbContext.cs`, run `dotnet ef migrations add <DescriptiveName> --project API`, review the generated file in `API/Migrations/`, and commit it. Teammates get the change the next time they run the API.
+
+Only five amenity names are seeded; there are no demo accounts or passwords.
 
 ### Run and test
 
@@ -54,11 +87,11 @@ With Python 3 installed, run the HTTP acceptance suite:
 python API.Tests/http_smoke.py
 ```
 
-The HTTP suite starts its own API on an unused loopback port, tests real HTTP authentication and concurrent requests, restarts it to verify data/key loss, and stops its process. Build `API` in Debug first. Neither test suite needs a database. These are assertion-based executable tests, not an xUnit/MSTest project; use the commands above rather than expecting `dotnet test` to discover them.
+The HTTP suite starts its own API on an unused loopback port, tests real HTTP authentication and concurrent requests, restarts it to verify data/key loss, and stops its process. Build `API` in Debug first. Neither test suite needs a database: both use the in-memory store, and the HTTP suite ignores any configured MySQL connection string. These are assertion-based executable tests, not an xUnit/MSTest project; use the commands above rather than expecting `dotnet test` to discover them.
 
 ### Authentication and ownership
 
-Register at `POST /api/auth/register`, then log in at `POST /api/auth/login`. Passwords must contain 12–128 characters and are hashed using ASP.NET Core Identity's `PasswordHasher<Customer>`. Emails are trimmed and normalized for uniqueness. Login returns a `LoginResponse` containing `tokenType`, `accessToken`, and `expiresIn` (3600 seconds). Tokens are opaque ASP.NET Core bearer tokens, not JWTs. No signing secret or connection string needs configuration. There is no refresh/logout endpoint: discard the token to log out locally, and log in again after expiration. Registration and login share a per-IP limit of 30 requests per minute.
+Register at `POST /api/auth/register`, then log in at `POST /api/auth/login`. Passwords must contain 12–128 characters and are hashed using ASP.NET Core Identity's `PasswordHasher<Customer>`. Emails are trimmed and normalized for uniqueness. Login returns a `LoginResponse` containing `tokenType`, `accessToken`, and `expiresIn` (3600 seconds). Tokens are opaque ASP.NET Core bearer tokens, not JWTs. No signing secret needs configuration: keys are stored in MySQL when it's configured, and in memory otherwise. There is no refresh/logout endpoint: discard the token to log out locally, and log in again after expiration. Registration and login share a per-IP limit of 30 requests per minute.
 
 Every authenticated customer can create one host profile. `Host.CustomerId` links that profile to the authenticated identity; clients cannot supply the owner ID. A host can manage only rentals belonging to that profile. Host and customer models remain separate; a production identity system could unify profile roles and add host verification. Public host responses omit email and phone; the owner can retrieve them using `GET /api/hosts/me`.
 

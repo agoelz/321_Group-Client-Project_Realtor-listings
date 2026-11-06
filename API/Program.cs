@@ -7,6 +7,7 @@ using Microsoft.AspNetCore.Authentication.BearerToken;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.DataProtection.KeyManagement;
 using Microsoft.AspNetCore.Identity;
+using Microsoft.EntityFrameworkCore;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -28,15 +29,35 @@ builder.Services.AddControllers().AddJsonOptions(options =>
     options.JsonSerializerOptions.Converters.Add(new JsonStringEnumConverter(allowIntegerValues: false));
     options.JsonSerializerOptions.UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow;
 });
-builder.Services.AddSingleton<IAppDataStore, InMemoryAppDataStore>();
+// Storage: MySQL when a RentalDb connection string is configured, otherwise the in-memory store
+// (so the API and tests still run with no database installed).
+var connectionString = builder.Configuration.GetConnectionString("RentalDb");
+var useMySql = !string.IsNullOrWhiteSpace(connectionString);
+if (useMySql)
+{
+    builder.Services.AddDbContext<AppDbContext>(options => AppDbContext.Configure(options, connectionString!));
+    builder.Services.AddScoped<IAppDataStore, EfAppDataStore>();
+}
+else
+{
+    builder.Services.AddSingleton<IAppDataStore, InMemoryAppDataStore>();
+}
 builder.Services.AddSingleton<TimeProvider>(TimeProvider.System);
 builder.Services.AddScoped<IPasswordHasher<Customer>, PasswordHasher<Customer>>();
 builder.Services.AddScoped<AccountService>();
 builder.Services.AddScoped<RentalService>();
 builder.Services.AddScoped<BookingService>();
 builder.Services.AddScoped<CommunityService>();
-builder.Services.AddDataProtection().UseEphemeralDataProtectionProvider();
-builder.Services.Configure<KeyManagementOptions>(options => options.XmlRepository = new MemoryKeyRepository());
+if (useMySql)
+{
+    // Token-signing keys live in MySQL, so logins survive restarts and work across instances.
+    builder.Services.AddDataProtection().SetApplicationName("RentalBookingApi").PersistKeysToDbContext<AppDbContext>();
+}
+else
+{
+    builder.Services.AddDataProtection().UseEphemeralDataProtectionProvider();
+    builder.Services.Configure<KeyManagementOptions>(options => options.XmlRepository = new MemoryKeyRepository());
+}
 builder.Services.AddAuthentication(BearerTokenDefaults.AuthenticationScheme)
     .AddBearerToken(options => options.BearerTokenExpiration = TimeSpan.FromHours(1));
 builder.Services.AddAuthorization();
@@ -53,6 +74,12 @@ builder.Services.AddRateLimiter(options =>
 builder.Services.AddOpenApi();
 
 var app = builder.Build();
+app.Logger.LogInformation("Data store: {Store}", useMySql ? "MySQL" : "in-memory (data is lost on restart)");
+if (useMySql && app.Configuration.GetValue("Database:ApplyMigrationsOnStartup", false))
+{
+    using var scope = app.Services.CreateScope();
+    scope.ServiceProvider.GetRequiredService<AppDbContext>().Database.Migrate();
+}
 app.UseExceptionHandler();
 app.UseStatusCodePages();
 

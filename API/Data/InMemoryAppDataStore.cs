@@ -13,6 +13,8 @@ public interface IDataSession
     T? Find<T>(Guid id) where T : Entity;
     void Add<T>(T entity) where T : Entity;
     void Remove<T>(T entity) where T : Entity;
+    // Swaps in an updated copy of an entity with the same Id (an UPDATE, not a delete + insert).
+    void Replace<T>(T existing, T replacement) where T : Entity;
 }
 public sealed class InMemoryAppDataStore : IAppDataStore
 {
@@ -39,5 +41,10 @@ public sealed class InMemoryAppDataStore : IAppDataStore
         public T? Find<T>(Guid id) where T : Entity => Table<T>().GetValueOrDefault(id) as T;
         public void Add<T>(T entity) where T : Entity => Table<T>().Add(entity.Id, entity);
         public void Remove<T>(T entity) where T : Entity => Table<T>().Remove(entity.Id);
+        public void Replace<T>(T existing, T replacement) where T : Entity
+        {
+            if (existing.Id != replacement.Id) throw new InvalidOperationException("Replace requires matching IDs.");
+            Table<T>()[existing.Id] = replacement;
+        }
     }
 }
