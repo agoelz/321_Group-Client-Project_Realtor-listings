@@ -1,0 +1,17 @@
+<!-- MSBuild project definition: the SDK supplies the build rules and framework defaults. -->
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <!-- Build this test harness as a runnable console program. -->
+    <OutputType>Exe</OutputType>
+    <!-- Compile for .NET 10; install a compatible SDK before building. -->
+    <TargetFramework>net10.0</TargetFramework>
+    <!-- Automatically import common namespaces so source files need fewer using directives. -->
+    <ImplicitUsings>enable</ImplicitUsings>
+    <!-- Enable compiler checks for possibly null references. -->
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
+  <ItemGroup>
+    <!-- Reference the API project so tests call its actual services and models. -->
+    <ProjectReference Include="../../API/API.csproj" />
+  </ItemGroup>
+</Project>
