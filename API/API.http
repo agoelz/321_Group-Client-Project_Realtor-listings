@@ -1,0 +1,65 @@
+@API_HostAddress = https://localhost:7057
+@token = paste-access-token-here
+@rentalId = paste-rental-guid-here
+@bookingId = paste-booking-guid-here
+
+### Development OpenAPI document
+GET {{API_HostAddress}}/openapi/v1.json
+
+### Register a disposable local account
+POST {{API_HostAddress}}/api/auth/register
+Content-Type: application/json
+
+{
+  "firstName": "Sam",
+  "lastName": "Guest",
+  "email": "guest@example.test",
+  "password": "Local-example-password-123!"
+}
+
+### Login, then copy accessToken into the token variable
+POST {{API_HostAddress}}/api/auth/login
+Content-Type: application/json
+
+{
+  "email": "guest@example.test",
+  "password": "Local-example-password-123!"
+}
+
+### Own profile
+GET {{API_HostAddress}}/api/customers/me
+Authorization: Bearer {{token}}
+
+### Public search
+GET {{API_HostAddress}}/api/rentals?city=Tuscaloosa&guests=2&page=1&pageSize=20
+
+### Amenities
+GET {{API_HostAddress}}/api/amenities
+
+### Create a booking: replace dates with future dates and use a different account from the host
+POST {{API_HostAddress}}/api/bookings
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "rentalId": "{{rentalId}}",
+  "checkInDate": "2030-06-10",
+  "checkOutDate": "2030-06-12",
+  "numberOfAdults": 2,
+  "guestConfirmation": true
+}
+
+### Simulated payment only; no real funds move
+POST {{API_HostAddress}}/api/bookings/{{bookingId}}/payments
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "paymentMethod": "Simulated",
+  "currency": "USD",
+  "simulateFailure": false
+}
+
+### Own bookings
+GET {{API_HostAddress}}/api/bookings/mine
+Authorization: Bearer {{token}}
