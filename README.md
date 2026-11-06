@@ -1,0 +1,220 @@
+# 321_Group-Client-Project_Realtor-listings
+
+DO NOT PUSH/COMMIT INTO MAIN
+
+MAKE BRANCH FOLDERS BEFORE COMMITING THE CHANGE
+
+## Rental booking API
+
+The `API` project is a controller-based ASP.NET Core 10 backend. The `Client` folder contains a connected, responsive HTML/CSS/JavaScript frontend using the existing T-Town Rentals design.
+
+### Run the website
+
+From this repository directory, start the API:
+
+```powershell
+dotnet run --project API/API.csproj --launch-profile http
+```
+
+Then **double-click `Client/index.html`** to open the site in Edge or Chrome. No frontend server, Python command, or Live Server is needed. Keep the API running for account, rental, and booking actions. The client uses ordinary deferred scripts that work directly from disk; it also still works when served over HTTP.
+
+Locally opened pages connect to `http://localhost:5291` by default. The footer's **Connection settings** lets you select a different API address. Direct-file guest/host workflows are browser-tested in Edge. For the HTTPS API profile, trust the development certificate and choose `https://localhost:7057` in Connection settings.
+
+Start by creating an account, opening **Host dashboard**, creating a host profile, and publishing a rental with visibility **Active**. Then sign out and register a different guest account to book it—hosts cannot reserve their own properties. There are no preloaded demo rentals. Guest and host browser tests use temporary accounts and data in their own API process.
+
+The client includes search and amenity filters, rental details and availability, registration/login, profile editing, favorites, notifications, booking requests, price snapshots, simulated payments/failures/refunds, cancellations, arrival instructions, completed-stay reviews, and host listing/profile/photo/seasonal-rate/calendar/reservation/review-response tools. See [Client/README.md](Client/README.md) for page details, limitations, and browser-test instructions.
+
+### Database (MySQL)
+
+The API stores data in **MySQL** through EF Core (Oracle's `MySql.EntityFrameworkCore` provider) when a `RentalDb` connection string is configured. **Without a connection string it falls back to the in-memory store**, where all data and login tokens are lost on restart. The startup log prints which one is active (`Data store: MySQL` or `Data store: in-memory`).
+
+One-time setup (MySQL 8.0 or newer):
+
+1. Install MySQL (for example `brew install mysql && brew services start mysql` on macOS, or the MySQL Installer on Windows).
+2. Create a database and a user for the app in the MySQL shell or Workbench:
+
+   ```sql
+   CREATE DATABASE rental_booking CHARACTER SET utf8mb4;
+   CREATE USER 'rental_app'@'localhost' IDENTIFIED BY 'choose-a-password';
+   GRANT ALL PRIVILEGES ON rental_booking.* TO 'rental_app'@'localhost';
+   ```
+
+3. Store the connection string in .NET user-secrets (kept outside the repository, so passwords are never committed):
+
+   ```powershell
+   dotnet user-secrets --project API set "ConnectionStrings:RentalDb" "server=localhost;port=3306;database=rental_booking;user=rental_app;password=choose-a-password"
+   ```
+
+   The `ConnectionStrings__RentalDb` environment variable works too.
+4. Run the API. In Development, pending migrations are applied automatically at startup (`Database:ApplyMigrationsOnStartup` in `appsettings.Development.json`), which creates the tables and seeds the five amenities. To apply them by hand instead:
+
+   ```powershell
+   dotnet tool restore
+   dotnet ef database update --project API
+   ```
+
+In MySQL mode, data and login-token keys (the `DataProtectionKeys` table) survive restarts, so tokens stay valid until they expire. All foreign keys use `ON DELETE RESTRICT`, so historical bookings and payments can't be cascade-deleted. Each request's data work runs in one SERIALIZABLE transaction (retried on deadlock), which prevents double-booking even with several API instances.
+
+**Changing the schema:** after editing `API/Models/Entities.cs` or `API/Data/AppDbContext.cs`, run `dotnet ef migrations add <DescriptiveName> --project API`, review the generated file in `API/Migrations/`, and commit it. Teammates get the change the next time they run the API.
+
+Only five amenity names are seeded; there are no demo accounts or passwords.
+
+### Run and test
+
+Install the .NET 10 SDK. From this repository directory:
+
+```powershell
+dotnet restore API/API.csproj
+dotnet build API/API.csproj --no-restore
+dotnet run --project API/API.csproj --launch-profile https
+```
+
+The HTTPS profile listens at `https://localhost:7057` and redirects HTTP traffic from port 5291. If your development certificate is not trusted, run `dotnet dev-certs https --trust`. Use HTTPS for passwords and bearer tokens. For loopback-only development with disposable test credentials, the existing `http` profile is available on port 5291.
+
+OpenAPI JSON is available at `https://localhost:7057/openapi/v1.json` in Development. There is no Swagger UI package. Use the request examples in `API/API.http`, PowerShell below, or import the OpenAPI document into an HTTP client. Supply `Authorization: Bearer <accessToken>` manually for protected requests.
+
+Run the dependency-light service acceptance executable (it exits nonzero on failure):
+
+```powershell
+dotnet restore API.Tests/API.Tests.csproj
+dotnet build API.Tests/API.Tests.csproj --no-restore
+dotnet run --project API.Tests/API.Tests.csproj --no-build
+```
+
+With Python 3 installed, run the HTTP acceptance suite:
+
+```powershell
+python API.Tests/http_smoke.py
+```
+
+The HTTP suite starts its own API on an unused loopback port, tests real HTTP authentication and concurrent requests, restarts it to verify data/key loss, and stops its process. Build `API` in Debug first. Neither test suite needs a database: both use the in-memory store, and the HTTP suite ignores any configured MySQL connection string. These are assertion-based executable tests, not an xUnit/MSTest project; use the commands above rather than expecting `dotnet test` to discover them.
+
+### Authentication and ownership
+
+Register at `POST /api/auth/register`, then log in at `POST /api/auth/login`. Passwords must contain 12–128 characters and are hashed using ASP.NET Core Identity's `PasswordHasher<Customer>`. Emails are trimmed and normalized for uniqueness. Login returns a `LoginResponse` containing `tokenType`, `accessToken`, and `expiresIn` (3600 seconds). Tokens are opaque ASP.NET Core bearer tokens, not JWTs. No signing secret needs configuration: keys are stored in MySQL when it's configured, and in memory otherwise. There is no refresh/logout endpoint: discard the token to log out locally, and log in again after expiration. Registration and login share a per-IP limit of 30 requests per minute.
+
+Every authenticated customer can create one host profile. `Host.CustomerId` links that profile to the authenticated identity; clients cannot supply the owner ID. A host can manage only rentals belonging to that profile. Host and customer models remain separate; a production identity system could unify profile roles and add host verification. Public host responses omit email and phone; the owner can retrieve them using `GET /api/hosts/me`.
+
+Customer IDs for bookings, favorites, payments, and reviews come from the authenticated principal. Unknown JSON properties are rejected, including forged customer IDs, totals, prices, account statuses, and ownership fields. No public response includes password hashes. Admin moderation, account suspension/deactivation, email verification, password recovery, and host verification workflows are deliberately unimplemented. Their reserved model statuses cannot be set through public request DTOs.
+
+### Example booking flow (PowerShell)
+
+Run this once against a newly started API. Use unique emails if you run it again. The example passwords are disposable local-test inputs, never seeded account credentials.
+
+```powershell
+$base = 'https://localhost:7057'
+function Send-Api($method, $path, $body, $token) {
+    $parameters = @{ Method = $method; Uri = "$base$path"; ContentType = 'application/json' }
+    if ($null -ne $body) { $parameters.Body = $body | ConvertTo-Json -Depth 10 }
+    if ($token) { $parameters.Headers = @{ Authorization = "Bearer $token" } }
+    Invoke-RestMethod @parameters
+}
+
+Send-Api POST /api/auth/register @{
+    firstName = 'Alex'; lastName = 'Host'; email = 'host@example.test'; password = 'Local-host-example-123!'
+} $null
+$hostLogin = Send-Api POST /api/auth/login @{
+    email = 'host@example.test'; password = 'Local-host-example-123!'
+} $null
+$hostToken = $hostLogin.accessToken
+Send-Api POST /api/hosts @{
+    firstName = 'Alex'; lastName = 'Host'; email = 'host@example.test'; hostDescription = 'Local demo host'
+} $hostToken
+$rental = Send-Api POST /api/rentals @{
+    listingTitle = 'Campus cottage'; description = 'Two-bedroom cottage'; propertyType = 'House'
+    propertyStatus = 'Active'; streetAddress = '123 Example St'; city = 'Tuscaloosa'
+    state = 'AL'; zipCode = '35401'; propertyTimeZone = 'America/Chicago'
+    maximumGuests = 4; numberOfBeds = 2; numberOfBathrooms = 1
+    nightlyRate = 120.25; weekendRate = 150.25; cleaningFee = 30; securityDeposit = 100
+    localTaxRate = 0.10; cancellationPolicy = 'Flexible'; petPolicy = 'NotAllowed'
+    instantBookingEnabled = $true; accessInstructions = 'Contact the host on arrival'
+} $hostToken
+
+Send-Api POST /api/auth/register @{
+    firstName = 'Sam'; lastName = 'Guest'; email = 'guest@example.test'; password = 'Local-guest-example-123!'
+} $null
+$guestLogin = Send-Api POST /api/auth/login @{
+    email = 'guest@example.test'; password = 'Local-guest-example-123!'
+} $null
+$guestToken = $guestLogin.accessToken
+$booking = Send-Api POST /api/bookings @{
+    rentalId = $rental.rentalId
+    checkInDate = (Get-Date).AddDays(7).ToString('yyyy-MM-dd')
+    checkOutDate = (Get-Date).AddDays(9).ToString('yyyy-MM-dd')
+    numberOfAdults = 2; guestConfirmation = $true
+} $guestToken
+Send-Api POST "/api/bookings/$($booking.bookingId)/payments" @{
+    paymentMethod = 'Simulated'; currency = 'USD'; simulateFailure = $false
+} $guestToken
+Send-Api GET /api/bookings/mine $null $guestToken
+```
+
+### Endpoints
+
+All IDs are GUIDs. Collection endpoints accept `page` (default 1) and `pageSize` (default 20, maximum 100), returning `{ items, page, pageSize, totalCount }`. Availability returns one DTO per date in a bounded range instead of pages. Routes containing IDs require actual returned GUIDs.
+
+| Resource | Routes and access |
+| --- | --- |
+| Authentication | `POST /api/auth/register`, `POST /api/auth/login`: anonymous |
+| Customer | `GET`, `PATCH /api/customers/me`: authenticated account only |
+| Hosts | `GET /api/hosts/{id}`: public; `GET /api/hosts/me`, `POST /api/hosts`, `PATCH /api/hosts/{id}`: owner |
+| Rentals | `GET /api/rentals`, `GET /api/rentals/{id}`: public active listings; owner can read their draft by ID |
+| Rental management | `GET /api/rentals/mine`, `POST /api/rentals`, `PATCH`, `DELETE /api/rentals/{id}`: owner; DELETE archives as Draft and preserves history |
+| Restricted details | `GET /api/rentals/{id}/private`: owner, or confirmed guest from check-in through checkout date; guests receive only access instructions |
+| Amenities | `GET /api/amenities`; assign unique IDs in rental create/PATCH `amenityIds` |
+| Photos | `GET /api/rentals/{id}/photos`: public/owner; `POST` same route, `DELETE /api/rentals/{id}/photos/{photoId}`: owner |
+| Availability | `GET /api/rentals/{id}/availability?start=YYYY-MM-DD&end=YYYY-MM-DD`; `PUT /api/rentals/{id}/availability/{date}` with `{ "isBlocked": true, "blockedReason": "Maintenance" }`: owner |
+| Bookings | `POST /api/bookings`, `GET /api/bookings/mine`: customer; `GET /api/bookings/{id}`: booking customer or rental owner |
+| Host booking list | `GET /api/rentals/{id}/bookings`: owner |
+| Cancellation | `POST /api/bookings/{id}/cancel` with `{ "reason": "Plans changed" }`: customer or owner |
+| Booking lifecycle | `POST /api/bookings/{id}/transitions` with `{ "action": "Confirm" }`, `CheckIn`, `Complete`, or `NoShow`: owner |
+| Simulated payments | `GET /api/bookings/{id}/payments`: customer or owner; `POST` same route: booking customer only |
+| Reviews | `GET /api/rentals/{id}/reviews`, `GET /api/reviews/{id}`: public visible reviews on active rentals; `POST /api/bookings/{id}/review`: booking customer |
+| Review changes | `PATCH /api/reviews/{id}` with `{ "reviewComments": "Updated comments" }`: author; `PUT /api/reviews/{id}/host-response` with `{ "hostResponse": "Thank you" }`: rental owner |
+| Favorites | `GET`, `POST /api/customers/me/favorites` (POST body `{ "rentalId": "..." }`); `DELETE /api/customers/me/favorites/{rentalId}`: current customer |
+| Notifications | `GET /api/customers/me/notifications`: current customer |
+
+Search supports `city`, `guests`, `minPrice`, `maxPrice`, paired `start`/`end` dates, and repeated `amenityIds` query parameters. Price filters compare the base nightly rate, not the whole-stay quote. Date filters consider availability and stay limits. Rental PATCH leaves omitted/null fields unchanged; `[]` clears amenities/seasonal rates and `""` clears optional text. Clearing nullable numeric fields back to null is not supported in this version.
+
+Success codes are 200/201/204; errors use ProblemDetails or validation ProblemDetails with 400/401/403/404/409 (429 for auth rate limiting). Unexpected errors return a generic 500. JSON enum values use strings; numeric enum values are rejected.
+
+### Booking rules, pricing, and lifecycle
+
+- All booking/seasonal date ranges use **exclusive checkout/end dates**. Stays are 1–365 nights within the rental's configured min/max. Past check-in dates are rejected using the property's time zone. At least one adult is required. Infants and children count toward maximum guests; pets do not, and require `PetPolicy: Allowed` (maximum 10). Hosts cannot book their own listings.
+- A single in-process lock covers availability checks and insertion, confirmation, blocking, cancellation, and payments. Pending and confirmed reservations both hold dates. Completed/no-show history retains its historical occupied interval. Cancellation releases dates. This guarantee applies to **one API process**, not multiple instances.
+- `InstantBookingEnabled` defaults to true: bookings are Confirmed immediately. Otherwise they are Pending until the host confirms. Pending requests hold dates without automatic expiration; a customer/host can cancel them before check-in. Impossible transitions return 409.
+- Host check-in requires a Confirmed, fully paid booking during its date range. Complete requires recorded check-in and a checkout date that has arrived. NoShow requires an unoccupied Confirmed stay whose checkout date has arrived. Check-in/out time windows are stored listing information; lifecycle gates use calendar dates, not specific times of day. Review creation requires Completed status and one review per booking.
+- Per-night rate priority: seasonal override, then Friday/Saturday weekend rate, then base rate. Seasonal ranges cannot overlap. All money uses `decimal`; input prices have at most two decimals. Tax is `round((accommodationTotal + cleaningFee) * localTaxRate, 2, AwayFromZero)`. Tax rate is a fraction (0.10 = 10%). Discounts are currently zero. Total is accommodation + cleaning + tax + security deposit. Deposit is not taxed.
+- `NightlyRateAtBooking` is the rounded average nightly price; `AccommodationTotal` preserves the exact sum. Financial amounts and cancellation policy are snapshotted and remain unchanged after listing edits.
+- Cancellation is allowed only before the check-in date. Flexible policy or host cancellation refunds all successful mock payments. A guest cancelling a NonRefundable booking receives only the deposit back. Completion and NoShow also return the deposit; damage claims are out of scope. Refunds update `RefundAmount` and `PaymentStatus` on the original charge record; there is no separate refund transaction endpoint. History is retained.
+- Payments are **simulated USD payments only**. The server charges the outstanding booking amount; `simulateFailure: true` creates a failed attempt. Duplicate successful payment is rejected. No cards, CVVs, provider tokens, or payment credentials are accepted. Nothing charges a real account.
+- Notifications are stored records with `DeliveryMethod: InApp`, `DeliveryStatus: RecordedOnly`, and `SentDate: null`. No email/SMS sender runs and no delivery is claimed.
+
+### Entity/field representation
+
+All specified entities are in `API/Models/Entities.cs`; separate request/response DTOs and explicit mapping prevent accidental disclosure. Internal entities share a GUID `Id`; JSON response names identify the domain key (`customerId`, `rentalId`, etc.). Relationships use explicit GUID foreign keys and service checks.
+
+| Model | Representation and field notes |
+| --- | --- |
+| Customer | Name, email, phone, password hash, billing address, communication preference, emergency contact, creation/login instants, account status. Billing address and emergency contact are bounded free-text fields in this phase, rather than structured address/contact objects. TotalBookings counts all historical bookings. TotalAmountSpent sums successful/refunded/partially-refunded charges minus refunds, across booking statuses; failed/pending payments do not count. EmailVerified is omitted because verification is unimplemented. |
+| Host | All host profile fields plus internal CustomerId ownership link. VerificationStatus is omitted because verification is unimplemented. |
+| Rental | All listed descriptive/address/location/capacity fields, decimal prices/fees/tax, policies, time windows, accommodations, rules, sleeping arrangements, nearby attractions, UTC creation/update/publication timestamps, instant booking and check-in method. AccessInstructions, InsuranceInformation and SecurityFeatures appear only in the restricted endpoint (last two owner-only). AvailabilityStatus means AcceptingReservations for Active, otherwise Unavailable; date-specific occupancy comes from calendar queries. Ratings/review counts use visible reviews; booking count includes retained historical bookings. |
+| Amenity / RentalAmenity | Separate named entities and unique rental/amenity associations. Five seeded names: Wi-Fi, Linens, AC, Washer, Dryer. |
+| RentalSeasonalRate | Separate rental-linked records with exclusive StartDate/EndDate and NightlyRate. Assign/replace using `seasonalRates` in rental create/PATCH. |
+| Booking | All requested party counts, dates, requests, confirmations, lifecycle/cancellation fields and price snapshot fields. Adds AccommodationTotal, SecurityDeposit, and snapshotted CancellationPolicy. NumberOfGuests and NumberOfNights are derived. |
+| Payment | All required fields; PaymentMethod is Simulated, Currency is USD, TransactionType is Charge, and provider transaction ID is null because no processor exists. Each attempt has its own GUID and receipt number. Refund amount/status is recorded on that charge. Pending and other payment enum values are reserved where no public transition exists. |
+| Review | All six integer ratings (1–5), related booking/customer/rental IDs, comments, UTC submission instant, host response and internal IsHidden. Hide/moderation is unimplemented. PATCH edits comments only; rating changes are deliberately unsupported. |
+| RentalPhoto | URL, caption, display order, rental ID. HTTP(S) URLs only, metadata only; no binary uploads, remote fetching, or image storage. Display order may tie; ID breaks ties deterministically. |
+| Availability | RentalDateBlock replaces AvailabilityCalendar; its Id is the logical calendar ID. Records represent manual blocked days only and are unique per rental/date. Calendar responses derive Available/Blocked/Reserved. Block reasons are internal host-supplied notes, never public. Unblocking cannot erase a booking. No blanket records are pre-created. |
+| Notification | All required relationship/type/delivery fields; no actual sending, SentDate remains null. |
+| Favorite | GUID, customer/rental links and UTC saved timestamp; pair uniqueness enforced. |
+
+Property status enum: Draft, PendingReview, Active, Suspended. Hosts may select only Draft or Active; moderation is deferred. Booking status: Pending, Confirmed, Cancelled, Completed, NoShow. Payment status: Pending, Succeeded, Failed, Refunded, PartiallyRefunded. Account status: Active, Suspended, Deactivated (only Active can be registered). Pet policy: NotAllowed, Allowed. Cancellation policy: Flexible, NonRefundable. Preferred communication: Email, Phone, InApp.
+
+### Limitations and future persistence
+
+The existing permissive CORS policy is preserved and applied. CORS is **not authentication or authorization**. Restrict origins for production; this API uses bearer headers, not cookies, and does not combine wildcard origins with credentialed CORS. This is a single-process course backend, with no durable accounts, bookings, token revocation, uploads, payment processing, notification delivery, moderation, or external verification. Keep production identity/payment work separate from the simulated course workflow.
+
+`IAppDataStore.Execute` and `IDataSession` isolate data access; callbacks keep entity references inside the synchronized unit of work and return DTOs. A future MySQL adapter must replace the singleton in-memory implementation with database transactions/repositories, add uniqueness and relationship constraints, and enforce overlapping-booking protection across instances. Retain the DTOs/controllers and business rules where practical; query methods may need asynchronous database I/O and efficient database-side filtering. No part of that database upgrade is implemented here.
+
+The repository already tracks API `bin`/`obj` artifacts. Builds change those generated files; `.gitignore` prevents additional generated files from being added but does not untrack existing ones. Review source changes separately before committing, and follow the branch rule at the top of this README.

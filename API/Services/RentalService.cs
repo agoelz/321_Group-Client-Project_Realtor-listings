@@ -1,5 +1,3 @@
-// Listing search, owner edits, photos, amenities, and calendar operations used by RentalsController.
-// Request DTOs provide input; Rules checks permissions; Mapping produces response DTOs.
 using API.Data;
 using API.DTOs.Requests;
 using API.DTOs.Responses;
@@ -9,254 +7,144 @@ namespace API.Services;
 
 public sealed class RentalService(IAppDataStore store, TimeProvider clock)
 {
-    // Validate paired dates/price bounds, then search only active listings in the current store.
-    public PageResponse<RentalSummaryResponse> Search(RentalSearchRequest request) => store.Execute(db =>
+    public PageResponse<RentalSummaryResponse> Search(RentalSearchRequest q) => store.Execute(db =>
     {
-        Rules.Require(request.Start.HasValue == request.End.HasValue, 400, "Supply both start and end dates.");
-        if (request.Start.HasValue)
-            Rules.DateRange(request.Start.Value, request.End!.Value);
-        Rules.Require(
-            !request.MinPrice.HasValue || !request.MaxPrice.HasValue || request.MinPrice <= request.MaxPrice,
-            400,
-            "Minimum price exceeds maximum price.");
-
-        // Build the search by applying each supplied filter. Missing optional filters leave results unchanged.
-        var rentals = db.All<Rental>()
-            .Where(rental => rental.PropertyStatus == PropertyStatus.Active)
-            .Where(rental => request.City == null || rental.City.Equals(request.City.Trim(), StringComparison.OrdinalIgnoreCase))
-            .Where(rental => !request.Guests.HasValue || rental.MaximumGuests >= request.Guests)
-            .Where(rental => !request.MinPrice.HasValue || rental.NightlyRate >= request.MinPrice)
-            .Where(rental => !request.MaxPrice.HasValue || rental.NightlyRate <= request.MaxPrice)
-
-        // Every requested amenity must have an association linking it to this rental.
-            .Where(rental => db.HasAllAmenities(rental.Id, request.AmenityIds))
-
-        // With dates supplied, require a future/local-valid stay length and no blocked or occupied nights.
-            .Where(rental => MatchesRequestedDates(db, rental, request))
-            .OrderBy(rental => rental.ListingCreationDate)
-            .ThenBy(rental => rental.Id);
-
-        // Convert matching rentals into summary DTOs before packaging the selected page and total count.
-        return Mapping.Page(rentals.Select(rental => BuildSummary(db, rental)), request);
+        Rules.Require(q.Start.HasValue == q.End.HasValue, 400, "Supply both start and end dates.");
+        if (q.Start.HasValue) Rules.DateRange(q.Start.Value, q.End!.Value);
+        Rules.Require(!q.MinPrice.HasValue || !q.MaxPrice.HasValue || q.MinPrice <= q.MaxPrice, 400, "Minimum price exceeds maximum price.");
+        var rentals = db.All<Rental>().Where(r => r.PropertyStatus == PropertyStatus.Active)
+            .Where(r => q.City == null || r.City.Equals(q.City.Trim(), StringComparison.OrdinalIgnoreCase))
+            .Where(r => !q.Guests.HasValue || r.MaximumGuests >= q.Guests)
+            .Where(r => !q.MinPrice.HasValue || r.NightlyRate >= q.MinPrice)
+            .Where(r => !q.MaxPrice.HasValue || r.NightlyRate <= q.MaxPrice)
+            .Where(r => q.AmenityIds.All(id => db.All<RentalAmenity>().Any(a => a.RentalId == r.Id && a.AmenityId == id)))
+            .Where(r => !q.Start.HasValue || (q.Start >= Rules.Today(r, clock)
+                && q.End!.Value.DayNumber - q.Start.Value.DayNumber >= r.MinimumStayNights
+                && q.End.Value.DayNumber - q.Start.Value.DayNumber <= r.MaximumStayNights
+                && Rules.Available(db, r.Id, q.Start.Value, q.End.Value)))
+            .OrderBy(r => r.ListingCreationDate).ThenBy(r => r.Id);
+        return Mapping.Page(rentals.Select(r => Mapping.Summary(db, r)), q);
     });
-
-    // Owners can list all their own rentals, including drafts.
-    public PageResponse<RentalDetailResponse> Mine(Guid caller, PageRequest request) => store.Execute(db => Mapping.Page(
-        db.All<Rental>()
-        .Where(rental => Rules.Owns(db, rental, caller))
-        .OrderBy(rental => rental.Id)
-        .Select(rental => BuildDetail(db, rental)),
-        request));
-
-    // Check listing visibility, then map the complete public listing fields.
-    public RentalDetailResponse Get(Guid id, Guid? caller) => store.Execute(db =>
-    {
-        var rental = Rules.VisibleRental(db, id, caller);
-        return BuildDetail(db, rental);
-    });
-
-    // Resolve the caller's host profile, map request fields, validate, and add the listing and related records.
+    public PageResponse<RentalDetailResponse> Mine(Guid caller, PageRequest q) => store.Execute(db =>
+        Mapping.Page(db.All<Rental>().Where(r => Rules.Owns(db, r, caller)).OrderBy(r => r.Id).Select(r => Mapping.Detail(db, r)), q));
+    public RentalDetailResponse Get(Guid id, Guid? caller) => store.Execute(db => Mapping.Detail(db, Rules.VisibleRental(db, id, caller)));
     public RentalDetailResponse Create(Guid caller, RentalCreateRequest request) => store.Execute(db =>
     {
-        // Set HostId from the signed-in customer's host profile instead of trusting a client-supplied owner.
-        var rental = Mapping.Create(request, Rules.MyHost(db, caller).Id);
-        RentalValidation.Validate(db, rental, request.AmenityIds, request.SeasonalRates);
-
-        // An immediately active listing gets a publication timestamp.
-        if (rental.PropertyStatus == PropertyStatus.Active)
-            rental.PublishedDate = clock.GetUtcNow();
-        db.Add(rental);
-        ReplaceRelatedRecords(db, rental.Id, request.AmenityIds, request.SeasonalRates);
-        return BuildDetail(db, rental);
+        var r = Mapping.Create(request, Rules.MyHost(db, caller).Id);
+        Validate(db, r, request.AmenityIds, request.SeasonalRates);
+        if (r.PropertyStatus == PropertyStatus.Active) r.PublishedDate = clock.GetUtcNow();
+        db.Add(r); Assign(db, r.Id, request.AmenityIds, request.SeasonalRates);
+        return Mapping.Detail(db, r);
     });
-
-    // Create a replacement entity with partial edits, then validate before replacing the stored object.
     public RentalDetailResponse Update(Guid caller, Guid id, RentalUpdateRequest request) => store.Execute(db =>
     {
         var existing = Rules.OwnedRental(db, id, caller);
         Rules.Require(existing.PropertyStatus != PropertyStatus.Suspended, 409, "Suspended listings cannot be edited by hosts.");
-
-        // Mapping.Updated uses requestValue ?? existingValue so omitted/null fields keep their previous value.
-        var rental = Mapping.Updated(existing, request);
-        RentalValidation.Validate(db, rental, request.AmenityIds, request.SeasonalRates);
-
-        // Track this edit and preserve the first publication time if the rental was already published.
-        rental.LastUpdatedDate = clock.GetUtcNow();
-        if (rental.PropertyStatus == PropertyStatus.Active)
-            rental.PublishedDate ??= clock.GetUtcNow();
-        db.Remove(existing);
-        db.Add(rental);
-        ReplaceRelatedRecords(db, id, request.AmenityIds, request.SeasonalRates);
-        return BuildDetail(db, rental);
+        var r = Mapping.Updated(existing, request);
+        Validate(db, r, request.AmenityIds, request.SeasonalRates);
+        r.LastUpdatedDate = clock.GetUtcNow();
+        if (r.PropertyStatus == PropertyStatus.Active) r.PublishedDate ??= clock.GetUtcNow();
+        db.Replace(existing, r); Assign(db, id, request.AmenityIds, request.SeasonalRates);
+        return Mapping.Detail(db, r);
     });
-
-    // Hide the listing by changing its status to Draft; retain the record and its booking history.
     public void Archive(Guid caller, Guid id) => store.Execute(db =>
     {
-        var rental = Rules.OwnedRental(db, id, caller);
-        Rules.Require(rental.PropertyStatus != PropertyStatus.Suspended, 409, "Suspended listings cannot be edited by hosts.");
-        rental.PropertyStatus = PropertyStatus.Draft;
-        rental.LastUpdatedDate = clock.GetUtcNow();
+        var r = Rules.OwnedRental(db, id, caller);
+        Rules.Require(r.PropertyStatus != PropertyStatus.Suspended, 409, "Suspended listings cannot be edited by hosts.");
+        r.PropertyStatus = PropertyStatus.Draft; r.LastUpdatedDate = clock.GetUtcNow(); return true;
     });
-
-    // Private detail access requires rental ownership or a confirmed guest whose stay dates include today.
     public RentalPrivateResponse Private(Guid caller, Guid id) => store.Execute(db =>
     {
-        var rental = Rules.Find<Rental>(db, id);
-        var owner = Rules.Owns(db, rental, caller);
-        var today = Rules.Today(rental, clock);
-        Rules.Require(
-            owner
-            || db.BookingsForRental(id).Any(booking => booking.CustomerId == caller
-            && booking.BookingStatus == BookingStatus.Confirmed
-            && booking.CheckInDate <= today
-            && booking.CheckOutDate >= today),
-            403,
-            "Private access is available to the host or a confirmed guest during their stay.");
-
-        // Guests receive access instructions only; security and insurance fields are present only for the owner.
-        return new RentalPrivateResponse(id, rental.AccessInstructions, owner ? rental.SecurityFeatures : null, owner ? rental.InsuranceInformation : null);
+        var r = Rules.Find<Rental>(db, id);
+        var owner = Rules.Owns(db, r, caller);
+        var today = Rules.Today(r, clock);
+        Rules.Require(owner || db.All<Booking>().Any(b => b.RentalId == id && b.CustomerId == caller
+            && b.BookingStatus == BookingStatus.Confirmed && b.CheckInDate <= today && b.CheckOutDate >= today),
+            403, "Private access is available to the host or a confirmed guest during their stay.");
+        return new RentalPrivateResponse(id, r.AccessInstructions, owner ? r.SecurityFeatures : null, owner ? r.InsuranceInformation : null);
     });
-
-    // Read the seeded in-memory catalog and map IDs/names for the client's amenity controls.
-    public PageResponse<AmenityResponse> Amenities(PageRequest request) => store.Execute(db => Mapping.Page(db.All<Amenity>()
-        .OrderBy(amenity => amenity.Name)
-        .Select(Mapping.Amenity), request));
-
-    // Verify visibility, then return photo metadata sorted by display order and ID.
-    public PageResponse<PhotoResponse> Photos(Guid id, Guid? caller, PageRequest request) => store.Execute(db =>
+    public PageResponse<AmenityResponse> Amenities(PageRequest q) => store.Execute(db =>
+        Mapping.Page(db.All<Amenity>().OrderBy(a => a.Name).Select(a => new AmenityResponse(a.Id, a.Name)), q));
+    public PageResponse<PhotoResponse> Photos(Guid id, Guid? caller, PageRequest q) => store.Execute(db =>
     {
         Rules.VisibleRental(db, id, caller);
-        return Mapping.Page(
-            db.PhotosForRental(id)
-            .OrderBy(photo => photo.DisplayOrder)
-            .ThenBy(photo => photo.Id)
-            .Select(Mapping.Photo),
-            request);
+        return Mapping.Page(db.All<RentalPhoto>().Where(p => p.RentalId == id).OrderBy(p => p.DisplayOrder).ThenBy(p => p.Id).Select(Mapping.Photo), q);
     });
-
-    // Only the owner can add photo metadata. Validate HTTP(S); storing a URL does not upload/fetch its image.
     public PhotoResponse AddPhoto(Guid caller, Guid id, PhotoCreateRequest request) => store.Execute(db =>
     {
         Rules.OwnedRental(db, id, caller);
-        Rules.Require(
-            Uri.TryCreate(request.ImageUrl, UriKind.Absolute, out var uri) && uri.Scheme is "http" or "https",
-            400,
-            "Image URL must use HTTP or HTTPS.");
-        var photo = new RentalPhoto
-        {
-            RentalId = id,
-            ImageUrl = request.ImageUrl,
-            Caption = request.Caption,
-            DisplayOrder = request.DisplayOrder
-        };
-        db.Add(photo);
-        return Mapping.Photo(photo);
+        Rules.Require(Uri.TryCreate(request.ImageUrl, UriKind.Absolute, out var uri) && uri.Scheme is "http" or "https", 400, "Image URL must use HTTP or HTTPS.");
+        var p = new RentalPhoto { RentalId = id, ImageUrl = request.ImageUrl, Caption = request.Caption, DisplayOrder = request.DisplayOrder };
+        db.Add(p); return Mapping.Photo(p);
     });
-
-    // Check both rental ownership and the photo's rental ID before deleting it.
     public void DeletePhoto(Guid caller, Guid id, Guid photoId) => store.Execute(db =>
     {
-        Rules.OwnedRental(db, id, caller);
-        var photo = Rules.Find<RentalPhoto>(db, photoId);
-        Rules.Require(photo.RentalId == id, 404, "Photo not found.");
-        db.Remove(photo);
+        Rules.OwnedRental(db, id, caller); var p = Rules.Find<RentalPhoto>(db, photoId);
+        Rules.Require(p.RentalId == id, 404, "Photo not found."); db.Remove(p); return true;
     });
-
-    // Generate one response per occupied-date candidate in [start, end), rather than storing a row for every day.
-    public IReadOnlyList<AvailabilityResponse> Availability(Guid id, Guid? caller, AvailabilityQuery request) => store.Execute(db =>
+    public IReadOnlyList<AvailabilityResponse> Availability(Guid id, Guid? caller, AvailabilityQuery q) => store.Execute(db =>
     {
-        Rules.VisibleRental(db, id, caller);
-        Rules.DateRange(request.Start, request.End);
-        return Enumerable.Range(0, request.End.DayNumber - request.Start.DayNumber)
-            .Select(i => Day(db, id, request.Start.AddDays(i))).ToArray();
+        Rules.VisibleRental(db, id, caller); Rules.DateRange(q.Start, q.End);
+        return Enumerable.Range(0, q.End.DayNumber - q.Start.DayNumber).Select(i => Day(db, id, q.Start.AddDays(i))).ToArray();
     });
-
-    // The owner can add/remove future manual blocks. A reserved date cannot be blocked over.
-    public AvailabilityResponse SetAvailability(Guid caller, Guid id, DateOnly date, AvailabilityUpdateRequest request) => store.Execute(db =>
+    public AvailabilityResponse SetAvailability(Guid caller, Guid id, DateOnly date, AvailabilityUpdateRequest q) => store.Execute(db =>
     {
         var rental = Rules.OwnedRental(db, id, caller);
-        Rules.Require(
-            date >= Rules.Today(rental, clock) && date < DateOnly.MaxValue,
-            400,
-            "Block date must be today or later and before the maximum date.");
-
-        // Look up the optional manual block for this rental/date; there is at most one.
-        var block = db.FindDateBlock(id, date);
-        if (request.IsBlocked)
+        Rules.Require(date >= Rules.Today(rental, clock) && date < DateOnly.MaxValue, 400, "Block date must be today or later and before the maximum date.");
+        var block = db.All<RentalDateBlock>().SingleOrDefault(x => x.RentalId == id && x.Date == date);
+        if (q.IsBlocked)
         {
-            Rules.Require(
-                !Rules.IsReserved(db, id, date),
-                409,
-                "Cannot block a reserved date.");
-            if (block is null)
-                db.Add(new RentalDateBlock { RentalId = id, Date = date, BlockedReason = request.BlockedReason });
-            else
-                block.BlockedReason = request.BlockedReason;
+            Rules.Require(!db.All<Booking>().Any(b => b.RentalId == id && Rules.Occupies(b) && b.CheckInDate <= date && date < b.CheckOutDate), 409, "Cannot block a reserved date.");
+            if (block is null) db.Add(new RentalDateBlock { RentalId = id, Date = date, BlockedReason = q.BlockedReason });
+            else block.BlockedReason = q.BlockedReason;
         }
-
-        // Removing a manual block does not remove bookings; Day recalculates the resulting state.
-        else if (block is not null)
-            db.Remove(block);
+        else if (block is not null) db.Remove(block);
         return Day(db, id, date);
     });
+    private static AvailabilityResponse Day(IDataSession db, Guid id, DateOnly date) => new(date,
+        db.All<RentalDateBlock>().Any(x => x.RentalId == id && x.Date == date) ? "Blocked" :
+        db.All<Booking>().Any(b => b.RentalId == id && Rules.Occupies(b) && b.CheckInDate <= date && date < b.CheckOutDate) ? "Reserved" : "Available");
 
-    private bool MatchesRequestedDates(IDataSession db, Rental rental, RentalSearchRequest request)
+    private static void Validate(IDataSession db, Rental r, Guid[]? amenities, List<SeasonalRateRequest>? seasonal)
     {
-        if (!request.Start.HasValue)
-            return true;
-
-        var start = request.Start.Value;
-        var end = request.End!.Value;
-        var nights = end.DayNumber - start.DayNumber;
-        return start >= Rules.Today(rental, clock)
-            && nights >= rental.MinimumStayNights
-            && nights <= rental.MaximumStayNights
-            && Rules.Available(db, rental.Id, start, end);
+        Rules.Require(!string.IsNullOrWhiteSpace(r.ListingTitle) && !string.IsNullOrWhiteSpace(r.Description)
+            && !string.IsNullOrWhiteSpace(r.PropertyType) && !string.IsNullOrWhiteSpace(r.StreetAddress)
+            && !string.IsNullOrWhiteSpace(r.City) && !string.IsNullOrWhiteSpace(r.State) && !string.IsNullOrWhiteSpace(r.ZipCode), 400, "Listing and address fields are required.");
+        Rules.Require(r.PropertyStatus is PropertyStatus.Draft or PropertyStatus.Active, 400, "Hosts may use Draft or Active; moderation statuses are reserved.");
+        Rules.Require(r.MinimumStayNights >= 1 && r.MaximumStayNights >= r.MinimumStayNights && r.MaximumStayNights <= 365, 400, "Invalid stay limits.");
+        Rules.Require(r.MaximumGuests is >= 1 and <= 100 && r.NumberOfBeds > 0 && r.NumberOfBathrooms > 0, 400, "Invalid capacity.");
+        Rules.Require(r.CheckInWindowStart < r.CheckInWindowEnd && r.CheckOutWindowStart < r.CheckOutWindowEnd, 400, "Time windows must be ordered within one day.");
+        Rules.Require(r.NightlyRate > 0 && r.CleaningFee >= 0 && r.SecurityDeposit >= 0 && (!r.WeekendRate.HasValue || r.WeekendRate > 0)
+            && r.LocalTaxRate is >= 0 and <= 1, 400, "Invalid prices or tax rate.");
+        Rules.Require(new[] { r.NightlyRate, r.CleaningFee, r.SecurityDeposit, r.WeekendRate ?? 0 }.All(x => Rules.Money(x) == x), 400, "Prices must have at most two decimal places.");
+        try { TimeZoneInfo.FindSystemTimeZoneById(r.PropertyTimeZone); }
+        catch (Exception e) when (e is TimeZoneNotFoundException or InvalidTimeZoneException or ArgumentException)
+        { throw new ApiException(400, "Unknown property time zone."); }
+        if (amenities is not null)
+            Rules.Require(amenities.Distinct().Count() == amenities.Length && amenities.All(id => db.Find<Amenity>(id) != null), 400, "Amenities must be unique existing IDs.");
+        if (seasonal is not null)
+        {
+            Rules.Require(seasonal.All(x => x is not null), 400, "Seasonal rates cannot contain null entries.");
+            var ordered = seasonal.OrderBy(x => x.StartDate).ToArray();
+            foreach (var rate in ordered)
+            {
+                Rules.DateRange(rate.StartDate, rate.EndDate);
+                Rules.Require(rate.NightlyRate > 0 && Rules.Money(rate.NightlyRate) == rate.NightlyRate, 400, "Seasonal rates must be positive with at most two decimals.");
+            }
+            for (var i = 1; i < ordered.Length; i++) Rules.Require(ordered[i - 1].EndDate <= ordered[i].StartDate, 400, "Seasonal ranges may not overlap.");
+        }
     }
-
-    private static AvailabilityResponse Day(IDataSession db, Guid id, DateOnly date)
-    {
-        if (db.FindDateBlock(id, date) is not null)
-            return new(date, "Blocked");
-        return new(date, Rules.IsReserved(db, id, date) ? "Reserved" : "Available");
-    }
-
-    private static RentalSummaryResponse BuildSummary(IDataSession db, Rental rental)
-    {
-        var reviews = db.VisibleReviewsForRental(rental.Id).ToArray();
-        decimal? averageRating = reviews.Length == 0
-            ? null : decimal.Round(reviews.Average(review => (decimal)review.OverallRating), 2);
-        var amenities = db.AmenitiesForRental(rental.Id).Select(Mapping.Amenity).ToArray();
-        return Mapping.Summary(rental, averageRating, reviews.Length, amenities);
-    }
-
-    private static RentalDetailResponse BuildDetail(IDataSession db, Rental rental)
-    {
-        var summary = BuildSummary(db, rental);
-        var totalBookings = db.BookingsForRental(rental.Id).Count();
-        var seasonalRates = db.SeasonalRatesForRental(rental.Id).Select(Mapping.SeasonalRate).ToArray();
-        return Mapping.Detail(rental, summary, totalBookings, seasonalRates);
-    }
-
-    // Replace supplied related collections. null means leave unchanged; an empty list clears all entries.
-    // These records model rental-to-amenity links and per-rental seasonal rates separately.
-    private static void ReplaceRelatedRecords(IDataSession db, Guid id, Guid[]? amenities, List<SeasonalRateRequest>? seasonal)
+    private static void Assign(IDataSession db, Guid id, Guid[]? amenities, List<SeasonalRateRequest>? seasonal)
     {
         if (amenities is not null)
         {
-            foreach (var amenity in db.AmenityLinksForRental(id).ToArray())
-                db.Remove(amenity);
-            foreach (var amenity in amenities)
-                db.Add(new RentalAmenity { RentalId = id, AmenityId = amenity });
+            foreach (var a in db.All<RentalAmenity>().Where(a => a.RentalId == id).ToArray()) db.Remove(a);
+            foreach (var a in amenities) db.Add(new RentalAmenity { RentalId = id, AmenityId = a });
         }
-
         if (seasonal is not null)
         {
-            foreach (var seasonalRate in db.SeasonalRatesForRental(id).ToArray())
-                db.Remove(seasonalRate);
-            foreach (var seasonalRate in seasonal)
-                db.Add(new RentalSeasonalRate { RentalId = id, StartDate = seasonalRate.StartDate, EndDate = seasonalRate.EndDate, NightlyRate = seasonalRate.NightlyRate });
+            foreach (var s in db.All<RentalSeasonalRate>().Where(s => s.RentalId == id).ToArray()) db.Remove(s);
+            foreach (var s in seasonal) db.Add(new RentalSeasonalRate { RentalId = id, StartDate = s.StartDate, EndDate = s.EndDate, NightlyRate = s.NightlyRate });
         }
     }
 }

@@ -5,4 +5,3 @@
 *.user
 **/node_modules/
 Client.Tests/artifacts/
-Tests/Client.Tests/artifacts/

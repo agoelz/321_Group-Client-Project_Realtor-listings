@@ -1,5 +1,4 @@
-// Explicit conversion from internal entities to response DTOs.
-// Services supply related data and totals; mapping never reads the store or authorizes access.
+using API.Data;
 using API.DTOs.Requests;
 using API.DTOs.Responses;
 using API.Models;
@@ -8,130 +7,43 @@ namespace API.Services;
 
 public static partial class Mapping
 {
-    // Wrap any DTO type T in a page. Keep TotalCount for the whole matching set, not just this page.
     public static PageResponse<T> Page<T>(IEnumerable<T> items, PageRequest request)
     {
         if (request.Page < 1 || request.Page > 1000000 || request.PageSize < 1 || request.PageSize > 100)
-            throw new ApiException(400, "Page must be positive; pageSize must be 1â€“100.");
-
-        // Materialize once, skip earlier pages, and take at most PageSize items. Paging is currently in memory.
+            throw new ApiException(400, "Page must be positive; pageSize must be 1–100.");
         var all = items.ToArray();
-        return new(
-            all.Skip((request.Page - 1) * request.PageSize)
-            .Take(request.PageSize).ToArray(),
-            request.Page,
-            request.PageSize,
-            all.Length);
+        return new(all.Skip((request.Page - 1) * request.PageSize).Take(request.PageSize).ToArray(), request.Page, request.PageSize, all.Length);
     }
-
-    // Format supplied profile data and totals; PasswordHash is never exposed.
-    public static CustomerResponse Customer(Customer customer, int totalBookings, decimal totalAmountSpent) => new(
-        customer.Id,
-        customer.FirstName,
-        customer.LastName,
-        customer.Email,
-        customer.PhoneNumber,
-        customer.BillingAddress,
-        customer.PreferredCommunicationMethod,
-        customer.EmergencyContact,
-        customer.AccountCreationDate,
-        customer.LastLoginDate,
-        customer.AccountStatus,
-        totalBookings,
-        totalAmountSpent);
-
-    // Public host view: no email, phone number, or customer ownership ID.
-    public static HostResponse Host(Host host) => new(host.Id, host.FirstName, host.LastName, host.HostDescription, host.DateRegistered);
-
-    // Owner host view adds email/phone; callers must authorize this access before using the mapper.
-    public static HostPrivateResponse PrivateHost(Host host) => new(host.Id, host.FirstName, host.LastName, host.Email, host.PhoneNumber, host.HostDescription, host.DateRegistered);
-
-    public static AmenityResponse Amenity(Amenity amenity) => new(amenity.Id, amenity.Name);
-
-    public static SeasonalRateResponse SeasonalRate(RentalSeasonalRate rate) =>
-        new(rate.Id, rate.StartDate, rate.EndDate, rate.NightlyRate);
-
-    public static NotificationResponse Notification(Notification notification) => new(
-        notification.Id, notification.NotificationType, notification.DeliveryMethod,
-        notification.DeliveryStatus, notification.SentDate, notification.BookingId);
-
-    public static RentalSummaryResponse Summary(Rental rental, decimal? averageRating, int totalReviews,
-        IReadOnlyList<AmenityResponse> amenities) => new(
-        rental.Id,
-        rental.HostId,
-        rental.ListingTitle,
-        rental.City,
-        rental.State,
-        rental.MaximumGuests,
-        rental.NightlyRate,
-        averageRating,
-        totalReviews,
-        amenities);
-
-    // Copy the booking's stored price snapshot, current status, and computed guest/night counts.
-    public static BookingResponse Booking(Booking booking) => new(
-        booking.Id,
-        booking.CustomerId,
-        booking.RentalId,
-        booking.BookingCreationDate,
-        booking.CheckInDate,
-        booking.CheckOutDate,
-        booking.NumberOfAdults,
-        booking.NumberOfChildren,
-        booking.NumberOfInfants,
-        booking.NumberOfPets,
-        booking.NumberOfGuests,
-        booking.SpecialRequests,
-        booking.NightlyRateAtBooking,
-        booking.NumberOfNights,
-        booking.AccommodationTotal,
-        booking.CleaningFee,
-        booking.SecurityDeposit,
-        booking.Taxes,
-        booking.Discounts,
-        booking.TotalBookingAmount,
-        booking.CancellationPolicy,
-        booking.BookingStatus,
-        booking.CancellationDate,
-        booking.CancellationReason,
-        booking.GuestConfirmation,
-        booking.CheckInCompletionStatus,
-        booking.CheckOutCompletionStatus);
-
-    // Expose payment history, including refunds. PaymentResponse labels the transaction as simulated.
-    public static PaymentResponse Payment(Payment payment) => new(
-        payment.Id,
-        payment.BookingId,
-        payment.CustomerId,
-        payment.PaymentMethod,
-        payment.PaymentAmount,
-        payment.Currency,
-        payment.PaymentDate,
-        payment.PaymentStatus,
-        payment.TransactionType,
-        payment.InvoiceReceiptNumber,
-        payment.PaymentProviderTransactionId,
-        payment.RefundAmount);
-
-    // Copy review content and the optional host reply; hidden/visibility checks happen in the service.
-    public static ReviewResponse Review(Review review) => new(
-        review.Id,
-        review.CustomerId,
-        review.RentalId,
-        review.BookingId,
-        review.OverallRating,
-        review.CleanlinessRating,
-        review.AccuracyRating,
-        review.CommunicationRating,
-        review.LocationRating,
-        review.ValueRating,
-        review.ReviewComments,
-        review.ReviewSubmissionDate,
-        review.HostResponse);
-
-    // Return URL metadata; the API does not return image bytes.
-    public static PhotoResponse Photo(RentalPhoto photo) => new(photo.Id, photo.RentalId, photo.ImageUrl, photo.Caption, photo.DisplayOrder);
-
-    // Return the saved-rental ID/link/date without exposing its internal customer ownership field.
-    public static FavoriteResponse Favorite(Favorite favorite) => new(favorite.Id, favorite.RentalId, favorite.DateSaved);
+    public static CustomerResponse Customer(IDataSession db, Customer c) => new(c.Id, c.FirstName, c.LastName,
+        c.Email, c.PhoneNumber, c.BillingAddress, c.PreferredCommunicationMethod, c.EmergencyContact,
+        c.AccountCreationDate, c.LastLoginDate, c.AccountStatus, db.All<Booking>().Count(b => b.CustomerId == c.Id),
+        db.All<Payment>().Where(p => p.CustomerId == c.Id && p.PaymentStatus is PaymentStatus.Succeeded or PaymentStatus.Refunded or PaymentStatus.PartiallyRefunded)
+            .Sum(p => p.PaymentAmount - p.RefundAmount));
+    public static HostResponse Host(Host h) => new(h.Id, h.FirstName, h.LastName, h.HostDescription, h.DateRegistered);
+    public static HostPrivateResponse PrivateHost(Host h) => new(h.Id, h.FirstName, h.LastName, h.Email, h.PhoneNumber, h.HostDescription, h.DateRegistered);
+    public static IReadOnlyList<AmenityResponse> Amenities(IDataSession db, Guid rentalId) =>
+        db.All<RentalAmenity>().Where(a => a.RentalId == rentalId)
+            .Select(a => db.Find<Amenity>(a.AmenityId)!).Select(a => new AmenityResponse(a.Id, a.Name)).ToArray();
+    public static decimal? AverageRating(IDataSession db, Guid id)
+    {
+        var reviews = db.All<Review>().Where(r => r.RentalId == id && !r.IsHidden).ToArray();
+        return reviews.Length == 0 ? null : decimal.Round(reviews.Average(r => (decimal)r.OverallRating), 2);
+    }
+    public static RentalSummaryResponse Summary(IDataSession db, Rental r) => new(r.Id, r.HostId, r.ListingTitle,
+        r.City, r.State, r.MaximumGuests, r.NightlyRate, AverageRating(db, r.Id),
+        db.All<Review>().Count(x => x.RentalId == r.Id && !x.IsHidden), Amenities(db, r.Id));
+    public static BookingResponse Booking(Booking b) => new(b.Id, b.CustomerId, b.RentalId, b.BookingCreationDate,
+        b.CheckInDate, b.CheckOutDate, b.NumberOfAdults, b.NumberOfChildren, b.NumberOfInfants, b.NumberOfPets,
+        b.NumberOfGuests, b.SpecialRequests, b.NightlyRateAtBooking, b.NumberOfNights, b.AccommodationTotal,
+        b.CleaningFee, b.SecurityDeposit, b.Taxes, b.Discounts, b.TotalBookingAmount, b.CancellationPolicy,
+        b.BookingStatus, b.CancellationDate, b.CancellationReason, b.GuestConfirmation,
+        b.CheckInCompletionStatus, b.CheckOutCompletionStatus);
+    public static PaymentResponse Payment(Payment p) => new(p.Id, p.BookingId, p.CustomerId, p.PaymentMethod,
+        p.PaymentAmount, p.Currency, p.PaymentDate, p.PaymentStatus, p.TransactionType,
+        p.InvoiceReceiptNumber, p.PaymentProviderTransactionId, p.RefundAmount);
+    public static ReviewResponse Review(Review r) => new(r.Id, r.CustomerId, r.RentalId, r.BookingId, r.OverallRating,
+        r.CleanlinessRating, r.AccuracyRating, r.CommunicationRating, r.LocationRating, r.ValueRating,
+        r.ReviewComments, r.ReviewSubmissionDate, r.HostResponse);
+    public static PhotoResponse Photo(RentalPhoto p) => new(p.Id, p.RentalId, p.ImageUrl, p.Caption, p.DisplayOrder);
+    public static FavoriteResponse Favorite(Favorite f) => new(f.Id, f.RentalId, f.DateSaved);
 }
