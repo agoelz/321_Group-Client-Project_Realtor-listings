@@ -27,7 +27,7 @@ const socket = netServer();
 await new Promise(resolve => socket.listen(0, '127.0.0.1', resolve));
 const port = socket.address().port; await new Promise(resolve => socket.close(resolve));
 const apiBase = `http://127.0.0.1:${port}`;
-const processApi = spawn('dotnet', [resolve(root, 'API/bin/Debug/net10.0/API.dll'), '--urls', apiBase], {
+const processApi = spawn('dotnet', [resolve(root, 'API/bin/Debug/net10.0/API.dll'), '--urls', apiBase, '--ConnectionStrings:RentalDb='], {
     cwd: resolve(root, 'API'), stdio: 'ignore', windowsHide: true,
     env: { ...process.env, ASPNETCORE_ENVIRONMENT: 'Development', Logging__EventLog__LogLevel__Default: 'None' }
 });
@@ -65,13 +65,29 @@ try {
     await register(host, 'host@browser.test', 'owner.html');
     await host.getByRole('button', { name: 'Create host profile' }).click();
     const rentalForm = host.locator('#rental-form');
+    await rentalForm.locator('summary').filter({ hasText: /^Location$/ }).click();
+    await rentalForm.getByLabel('State', { exact: true }).fill('');
+    await rentalForm.locator('summary').filter({ hasText: /^Location$/ }).click();
+    await rentalForm.getByRole('button', { name: 'Create listing' }).click();
+    for (const name of ['streetAddress', 'state', 'zipCode', 'listingTitle', 'nightlyRate'])
+        await expect(rentalForm.locator(`[name="${name}"]`)).toHaveAttribute('aria-invalid', 'true');
+    await expect(rentalForm.getByLabel('Street address')).toBeVisible();
+    await rentalForm.getByLabel('Street address').fill('   ');
+    await expect(rentalForm.getByLabel('Street address')).toHaveAttribute('aria-invalid', 'true');
+    await rentalForm.getByLabel('State', { exact: true }).fill('AL');
+    await expect(rentalForm.getByLabel('State', { exact: true })).toHaveAttribute('aria-invalid', 'false');
+    await rentalForm.getByLabel('ZIP code').fill('abc');
+    await expect(rentalForm.getByLabel('ZIP code')).toHaveAttribute('aria-invalid', 'true');
+    await expect(rentalForm.getByLabel('ZIP code')).toHaveCSS('border-bottom-color', 'rgb(180, 35, 24)');
+    pass('Invalid fields are underlined together, revealed in collapsed sections, and revalidated on input');
     await rentalForm.getByLabel('Listing title').fill('The T-Town Test Cottage');
     await rentalForm.getByLabel('Description', { exact: true }).fill('A bright cottage for a relaxing weekend.');
     await rentalForm.getByLabel('Visibility').selectOption('Active');
-    await rentalForm.locator('summary').filter({ hasText: /^Location$/ }).click();
+    await rentalForm.locator('details').filter({ has: host.locator('summary', { hasText: /^Location$/ }) }).evaluate(el => el.open = true);
     await rentalForm.getByLabel('Street address').fill('123 Example Street');
     await rentalForm.getByLabel('ZIP code').fill('35401');
-    await rentalForm.locator('summary').filter({ hasText: 'Rates & booking rules' }).click();
+    await expect(rentalForm.getByLabel('ZIP code')).toHaveAttribute('aria-invalid', 'false');
+    await rentalForm.locator('details').filter({ has: host.locator('summary', { hasText: 'Rates & booking rules' }) }).evaluate(el => el.open = true);
     await rentalForm.getByLabel('Base nightly rate').fill('100.25');
     await rentalForm.getByLabel('Cleaning fee').fill('20.10');
     await rentalForm.getByRole('button', { name: 'Create listing' }).click();
@@ -101,6 +117,26 @@ try {
     await host.locator('#block-form').getByRole('button', { name: 'Update date' }).click();
     await expect(host.locator('#block-form [data-feedback]')).toContainText('Availability updated');
     pass('Host blocks a date and sees refreshed availability');
+    const hostCalendar = host.locator('#host-calendar');
+    async function dragDates(page, calendar, from, to) {
+        const first = calendar.locator(`[data-day="${from}"]`), last = calendar.locator(`[data-day="${to}"]`);
+        await first.scrollIntoViewIfNeeded();
+        const a = await first.boundingBox(), b = await last.boundingBox();
+        await page.mouse.move(a.x + a.width / 2, a.y + a.height / 2);
+        await page.mouse.down();
+        await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2, { steps: 12 });
+        await page.mouse.up();
+    }
+    await dragDates(host, hostCalendar, iso(20), iso(22));
+    await expect(host.locator('#range-block-form [name="first"]')).toHaveValue(iso(20));
+    await host.getByRole('button', { name: 'Block dates', exact: true }).click();
+    await expect(host.locator('#range-block-form [data-feedback]')).toContainText('3 nights blocked');
+    await expect(hostCalendar.locator(`[data-day="${iso(21)}"]`)).toHaveClass(/blocked/);
+    await host.getByRole('button', { name: 'Reopen dates', exact: true }).click();
+    await expect(host.locator('#range-block-form [data-feedback]')).toContainText('3 nights reopened');
+    await expect(hostCalendar.locator(`[data-day="${iso(21)}"]`)).toHaveClass(/available/);
+    await host.screenshot({ path: resolve(artifacts, 'host-calendar.png'), fullPage: true });
+    pass('Hosts drag a range to block and reopen multiple nights');
     const guest = await context();
     await register(guest, 'guest@browser.test');
     await guest.getByRole('link', { name: 'Explore', exact: true }).click();
@@ -114,8 +150,29 @@ try {
     await guest.getByRole('button', { name: 'Save to favorites' }).click();
     await expect(guest.locator('#page-feedback')).toContainText('Saved to your favorites');
     const reservation = guest.locator('#booking-form');
-    await reservation.getByLabel('Check-in', { exact: true }).fill(iso(10));
-    await reservation.getByLabel('Check-out', { exact: true }).fill(iso(12));
+    const guestCalendar = guest.locator('#booking-calendar');
+    await expect(guestCalendar.locator(`[data-day="${iso(25)}"]`)).toHaveClass(/blocked/);
+    await guestCalendar.locator(`[data-day="${iso(24)}"]`).click();
+    await guestCalendar.locator(`[data-day="${iso(26)}"]`).click();
+    await expect(guestCalendar.locator('[data-calendar-feedback]')).toContainText('blocked or reserved');
+    await expect(reservation.getByLabel('Check-in', { exact: true })).toHaveValue('');
+    await guestCalendar.locator(`[data-day="${iso(24)}"]`).press('Enter');
+    await guestCalendar.locator(`[data-day="${iso(25)}"]`).press('Enter');
+    await expect(reservation.getByLabel('Check-out', { exact: true })).toHaveValue(iso(25));
+    await guestCalendar.getByRole('button', { name: 'Next month' }).click();
+    await expect(guestCalendar.locator(`[data-day="${iso(25)}"]`)).toHaveClass(/blocked/);
+    await guestCalendar.getByRole('button', { name: 'Previous month' }).click();
+    await expect(guestCalendar.locator(`[data-day="${iso(10)}"]`)).toBeVisible();
+    await dragDates(guest, guestCalendar, iso(10), iso(12));
+    await expect(reservation.getByLabel('Check-in', { exact: true })).toHaveValue(iso(10));
+    await expect(reservation.getByLabel('Check-out', { exact: true })).toHaveValue(iso(12));
+    await guest.screenshot({ path: resolve(artifacts, 'guest-calendar.png'), fullPage: true });
+    await guest.setViewportSize({ width: 390, height: 844 });
+    await guestCalendar.scrollIntoViewIfNeeded();
+    expect(await guest.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBeTruthy();
+    await guest.screenshot({ path: resolve(artifacts, 'guest-calendar-mobile.png'), fullPage: true });
+    await guest.setViewportSize({ width: 1440, height: 1000 });
+    pass('Guest calendar shows blocks, rejects ranges crossing them, and fills booking dates by dragging');
     await reservation.getByRole('button', { name: 'Check availability' }).click();
     await expect(guest.locator('#availability')).toContainText('currently available');
     await reservation.getByLabel('I agree').check();
@@ -127,6 +184,8 @@ try {
     pass('Guest searches, saves a favorite, checks dates, books, and pays the server-calculated total');
     await guest.screenshot({ path: resolve(artifacts, 'guest-stay.png'), fullPage: true });
     await host.reload();
+    await expect(host.locator(`#host-calendar [data-day="${iso(10)}"]`)).toHaveClass(/reserved/);
+    await expect(host.locator(`#host-calendar [data-day="${iso(10)}"]`)).toBeDisabled();
     await host.getByRole('button', { name: 'Record check-in' }).click();
     await expect(host.locator('#host-bookings [data-feedback]')).toContainText('cannot be checked in');
     pass('Ineligible host lifecycle action displays the API error');

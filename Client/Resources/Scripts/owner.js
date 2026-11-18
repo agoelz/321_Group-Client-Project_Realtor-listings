@@ -18,7 +18,7 @@ const groups = [
     ['Location', [
         ['streetAddress', 'Street address', { required: true }], ['apartmentNumber', 'Apartment / unit (optional)', {}],
         ['city', 'City', { required: true, value: 'Tuscaloosa' }], ['state', 'State', { required: true, value: 'AL' }],
-        ['zipCode', 'ZIP code', { required: true }], ['propertyTimeZone', 'Property time zone', { required: true, value: 'America/Chicago', help: 'For example: America/Chicago or UTC.' }],
+        ['zipCode', 'ZIP code', { required: true, pattern: '[0-9]{5}(-[0-9]{4})?', help: 'Use five digits or ZIP+4, for example 35401 or 35401-1234.' }], ['propertyTimeZone', 'Property time zone', { required: true, value: 'America/Chicago', help: 'For example: America/Chicago or UTC.' }],
         ['latitude', 'Latitude (optional)', numeric(-90, 90, '', 'any')], ['longitude', 'Longitude (optional)', numeric(-180, 180, '', 'any')]
     ]],
     ['Rates & booking rules', [
@@ -112,6 +112,35 @@ boot(async () => {
     async function calendar(id, r) {
         const start = today(r.propertyTimeZone);
         $('#calendar-tools').innerHTML = `<h2>Manage availability</h2><form id="calendar-form" class="stack"><div class="form-grid">${field('start', 'View from', { type: 'date', value: start, required: true })}${field('end', 'View until (exclusive)', { type: 'date', value: addDays(start, 30), required: true })}</div><p data-feedback hidden></p><button class="button secondary" type="submit">View dates</button></form><div id="calendar-days" class="calendar-days"></div><form id="block-form" class="stack"><h3>Block or reopen a date</h3><div class="form-grid">${field('date', 'Date', { type: 'date', required: true, min: start })}${field('isBlocked', 'Availability', { options: [['true', 'Block this date'], ['false', 'Remove manual block']] })}</div>${field('blockedReason', 'Reason (private)', { maxLength: 500 })}<p class="small muted">A reserved day cannot be blocked or reopened manually.</p><p data-feedback hidden></p><button class="button secondary" type="submit">Update date</button></form>`;
+        const section = $('#calendar-tools');
+        $('#editor').prepend(section);
+        const rangeRoot = document.createElement('div'); rangeRoot.id = 'host-calendar';
+        section.querySelector('h2').after(rangeRoot);
+        const rangeForm = document.createElement('form'); rangeForm.id = 'range-block-form'; rangeForm.className = 'stack';
+        rangeForm.innerHTML = `<div class="form-grid">${field('first', 'First night', { type: 'date', required: true, min: start })}${field('last', 'Last night (included)', { type: 'date', required: true, min: start })}</div>${field('blockedReason', 'Reason for blocking (private)', { maxLength: 500 })}<p class="small muted">Reserved dates cannot be changed. Changes apply to every night in the selected range.</p><p data-feedback hidden></p><div class="actions"><button type="submit" class="button primary" value="block">Block dates</button><button type="submit" class="button secondary" value="reopen">Reopen dates</button></div>`;
+        rangeRoot.after(rangeForm);
+        const rangeCalendar = window.TTown.calendar(rangeRoot, { rentalId: id, zone: r.propertyTimeZone, host: true,
+            onSelect(a, b) { rangeForm.elements.first.value = a; rangeForm.elements.last.value = b; }
+        });
+        for (const name of ['first', 'last']) rangeForm.elements[name].addEventListener('input', () =>
+            rangeCalendar.setRange(rangeForm.elements.first.value, rangeForm.elements.last.value));
+        let mode = 'block';
+        rangeForm.addEventListener('submit', event => { mode = event.submitter?.value || 'block'; });
+        bindForm(rangeForm, async (d, form) => {
+            const count = (Date.parse(d.last) - Date.parse(d.first)) / 86400000 + 1;
+            if (!Number.isInteger(count) || count < 1 || count > 365) throw new Error('Choose 1 to 365 nights, with the last night on or after the first.');
+            const list = await api(`/rentals/${id}/availability?start=${d.first}&end=${addDays(d.last, 1)}`);
+            if (list.some(day => day.availabilityStatus === 'Reserved')) throw new Error('This range contains reserved nights. Select a range without reservations.');
+            let saved = 0;
+            try {
+                for (let day = d.first; day <= d.last; day = addDays(day, 1)) {
+                    await api(`/rentals/${id}/availability/${day}`, { method: 'PUT', body: { isBlocked: mode === 'block', blockedReason: d.blockedReason } });
+                    saved++;
+                }
+                notice($('[data-feedback]', form), `${saved} nights ${mode === 'block' ? 'blocked' : 'reopened'}.`, 'success');
+            } catch (e) { throw new Error(`${saved} of ${count} nights updated. ${e.message} Review the calendar before retrying.`); }
+            finally { await Promise.all([rangeCalendar.refresh(), days()]); }
+        });
         async function days() {
             const f = $('#calendar-form'), a = f.elements.start.value, b = f.elements.end.value;
             const list = await api(`/rentals/${id}/availability?start=${a}&end=${b}`);
@@ -119,8 +148,8 @@ boot(async () => {
             $('#calendar-days').innerHTML = list.map(d => `<div class="calendar-day ${d.availabilityStatus === 'Available' ? '' : 'unavailable'}"><strong>${date(d.date)}</strong><br>${esc(d.availabilityStatus)}</div>`).join('');
         }
         bindForm($('#calendar-form'), days);
-        bindForm($('#block-form'), async (d, form) => { await api(`/rentals/${id}/availability/${d.date}`, { method: 'PUT', body: { isBlocked: d.isBlocked === 'true', blockedReason: d.blockedReason } }); notice($('[data-feedback]', form), 'Availability updated.', 'success'); await days(); });
-        await days();
+        bindForm($('#block-form'), async (d, form) => { await api(`/rentals/${id}/availability/${d.date}`, { method: 'PUT', body: { isBlocked: d.isBlocked === 'true', blockedReason: d.blockedReason } }); notice($('[data-feedback]', form), 'Availability updated.', 'success'); await Promise.all([days(), rangeCalendar.refresh()]); });
+        await Promise.all([days(), rangeCalendar.ready]);
     }
     async function reservations(id, r, page = 1) {
         const result = await api(`/rentals/${id}/bookings?page=${page}&pageSize=5`);

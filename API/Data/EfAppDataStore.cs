@@ -57,9 +57,9 @@ public sealed class EfAppDataStore(AppDbContext context) : IAppDataStore
 
     private sealed class Session(AppDbContext context) : IDataSession
     {
-        // Returned as IEnumerable so existing LINQ runs in memory against tracked entities,
-        // which keeps service behavior identical to the in-memory store.
-        public IEnumerable<T> All<T>() where T : Entity => context.Set<T>().AsEnumerable();
+        // Buffer tracked rows before service LINQ runs: predicates and mapping can query other
+        // entities or save changes, and MySQL permits only one active reader per connection.
+        public IEnumerable<T> All<T>() where T : Entity => context.Set<T>().ToList();
         public T? Find<T>(Guid id) where T : Entity => context.Set<T>().Find(id);
         // Changes are flushed immediately (still inside the transaction) so later queries in the
         // same operation see them, exactly as they would in the in-memory store.

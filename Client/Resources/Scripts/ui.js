@@ -26,10 +26,11 @@ function notice(target, text, type = 'error') {
 }
 function empty(title, text, link = '') { return `<div class="empty-results"><h3>${esc(title)}</h3><p>${esc(text)}</p>${link}</div>`; }
 let fieldSequence = 0;
-function field(name, label, { type = 'text', value = '', required = false, min, max, step, options, full = false, help, maxLength = 300, autocomplete } = {}) {
+function field(name, label, { type = 'text', value = '', required = false, min, max, step, options, full = false, help, maxLength = 300, autocomplete, pattern } = {}) {
     const id = `${name}-${++fieldSequence}`;
     const attrs = `name="${esc(name)}" id="${esc(id)}" ${required ? 'required' : ''} ${min !== undefined ? `min="${esc(min)}"` : ''} ${max !== undefined ? `max="${esc(max)}"` : ''} ${step ? `step="${esc(step)}"` : ''} maxlength="${maxLength}" ${autocomplete ? `autocomplete="${esc(autocomplete)}"` : ''} ${help ? `aria-describedby="${esc(id)}-help"` : ''}`;
     let control = options ? `<select ${attrs}>${options.map(o => { const [v, title] = Array.isArray(o) ? o : [o, words(o)]; return `<option value="${esc(v)}" ${String(v) === String(value) ? 'selected' : ''}>${esc(title)}</option>`; }).join('')}</select>` : type === 'textarea' ? `<textarea ${attrs} rows="3">${esc(value)}</textarea>` : `<input ${attrs} type="${type}" value="${esc(value)}">`;
+    if (pattern) control = control.replace('<input ', `<input pattern="${esc(pattern)}" title="${esc(help || label)}" `);
     return `<div class="search-field ${full ? 'booking-full' : ''}"><label for="${esc(id)}">${esc(label)}</label>${control}${help ? `<p class="input-help" id="${esc(id)}-help">${esc(help)}</p>` : ''}</div>`;
 }
 function values(form) {
@@ -42,16 +43,65 @@ function values(form) {
 }
 // Keep requests single-flight and render API errors beside the action that caused them.
 function bindForm(form, handler) {
+    // Validate here so every invalid field is marked, including fields in closed sections.
+    form.noValidate = true;
+    let attempted = false;
+    const serverErrors = new Map();
+    const controls = () => [...form.elements].filter(el => el.matches('input, select, textarea') && el.willValidate);
+    function mark(el) {
+        const blank = el.required && !['checkbox', 'radio'].includes(el.type) && !el.value.trim();
+        const message = serverErrors.get(el) || (blank ? 'Please fill out this field.' : el.validationMessage);
+        el.setAttribute('aria-invalid', message ? 'true' : 'false');
+        let hint = el.parentElement.querySelector('[data-field-error]');
+        if (message && !hint) {
+            hint = document.createElement('p');
+            hint.dataset.fieldError = '';
+            hint.className = 'field-error';
+            hint.id = `field-error-${++fieldSequence}`;
+            el.insertAdjacentElement('afterend', hint);
+            el.setAttribute('aria-describedby', [el.getAttribute('aria-describedby'), hint.id].filter(Boolean).join(' '));
+        }
+        if (hint) { hint.textContent = message; hint.hidden = !message; }
+        return !message;
+    }
+    function validate() {
+        const invalid = controls().filter(el => !mark(el));
+        for (const el of invalid) {
+            for (let parent = el.parentElement; parent && parent !== form; parent = parent.parentElement)
+                if (parent.tagName === 'DETAILS') parent.open = true;
+        }
+        invalid[0]?.focus();
+        return invalid.length === 0;
+    }
+    for (const eventName of ['input', 'change']) form.addEventListener(eventName, event => {
+        serverErrors.delete(event.target);
+        if (attempted) controls().forEach(mark);
+    });
+    form.addEventListener('reset', () => {
+        attempted = false;
+        serverErrors.clear();
+        controls().forEach(el => el.removeAttribute('aria-invalid'));
+        form.querySelectorAll('[data-field-error]').forEach(hint => { hint.hidden = true; });
+    });
     form.addEventListener('submit', async event => {
         event.preventDefault();
-        if (form.dataset.busy || !form.reportValidity()) return;
+        if (form.dataset.busy) return;
+        attempted = true;
         const error = $('[data-feedback]', form) || $('#page-feedback');
+        if (!validate()) { notice(error, 'Please correct the highlighted fields.'); return; }
         notice(error, '');
         form.dataset.busy = 'true';
         const buttons = [...form.querySelectorAll('button[type="submit"], button:not([type])')];
         buttons.forEach(b => b.disabled = true);
         try { await handler(values(form), form); }
-        catch (e) { notice(error, e.message); }
+        catch (e) {
+            for (const [name, messages] of Object.entries(e.errors || {})) {
+                const el = controls().find(el => el.name.toLowerCase() === name.toLowerCase());
+                if (el) serverErrors.set(el, [].concat(messages).join(' '));
+            }
+            validate();
+            notice(error, e.message);
+        }
         finally { delete form.dataset.busy; buttons.forEach(b => b.disabled = false); }
     });
 }

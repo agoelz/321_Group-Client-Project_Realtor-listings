@@ -28,30 +28,78 @@ The client includes search and amenity filters, rental details and availability,
 
 The API stores data in **MySQL** through EF Core (Oracle's `MySql.EntityFrameworkCore` provider) when a `RentalDb` connection string is configured. **Without a connection string it falls back to the in-memory store**, where all data and login tokens are lost on restart. The startup log prints which one is active (`Data store: MySQL` or `Data store: in-memory`).
 
-One-time setup (MySQL 8.0 or newer):
+One-time setup (MySQL 8.0 or newer and the .NET 10 SDK):
 
-1. Install MySQL (for example `brew install mysql && brew services start mysql` on macOS, or the MySQL Installer on Windows).
-2. Create a database and a user for the app in the MySQL shell or Workbench:
+1. Install and start MySQL Server if it is not already running. MySQL Workbench is a client for managing the server; installing Workbench alone does not install the database server. Connect to your local server in Workbench using an administrator account, then check its version and port:
+
+   ```sql
+   SELECT VERSION(), @@port;
+   ```
+
+2. In Workbench or the MySQL shell, create a fresh database and an account for the app. Replace `YOUR_PASSWORD` with your chosen password:
 
    ```sql
    CREATE DATABASE rental_booking CHARACTER SET utf8mb4;
-   CREATE USER 'rental_app'@'localhost' IDENTIFIED BY 'choose-a-password';
+   CREATE USER 'rental_app'@'localhost' IDENTIFIED BY 'YOUR_PASSWORD';
    GRANT ALL PRIVILEGES ON rental_booking.* TO 'rental_app'@'localhost';
    ```
 
-3. Store the connection string in .NET user-secrets (kept outside the repository, so passwords are never committed):
+   Run these creation statements once. If the database or account already exists, reuse it with its existing credentials or choose a new name. The grant allows migrations and application operations within this database.
+
+   The current API creates its tables using `API/Migrations/`. Do not also run the old `database/001_create_realtor_listings.sql` script against this database; it belongs to the earlier separate setup.
+
+3. In PowerShell, store the connection string in .NET user-secrets. Replace `YOUR_PASSWORD` with the same password as above and replace `3306` if your server uses another port. **From the repository root** (the folder containing `API`), run:
 
    ```powershell
-   dotnet user-secrets --project API set "ConnectionStrings:RentalDb" "server=localhost;port=3306;database=rental_booking;user=rental_app;password=choose-a-password"
+   dotnet user-secrets --project API set 'ConnectionStrings:RentalDb' 'server=localhost;port=3306;database=rental_booking;user=rental_app;password=YOUR_PASSWORD'
    ```
 
-   The `ConnectionStrings__RentalDb` environment variable works too.
-4. Run the API. In Development, pending migrations are applied automatically at startup (`Database:ApplyMigrationsOnStartup` in `appsettings.Development.json`), which creates the tables and seeds the five amenities. To apply them by hand instead:
+   **If your terminal is already inside the `API` folder**, use this instead:
+
+   ```powershell
+   dotnet user-secrets set 'ConnectionStrings:RentalDb' 'server=localhost;port=3306;database=rental_booking;user=rental_app;password=YOUR_PASSWORD'
+   ```
+
+   Using `--project API` from inside `API` makes the command look for a nonexistent `API/API` path.
+
+   User-secrets stay on your computer across app, IDE, and computer restarts and are loaded by this API in Development. They are stored outside the repository; each teammate must configure their own connection string. Do not commit passwords to `appsettings.json`. The `ConnectionStrings__RentalDb` environment variable also works and overrides user-secrets if set.
+
+4. Start the API from the repository root:
+
+   ```powershell
+   dotnet restore API/API.csproj
+   dotnet dev-certs https --trust
+   dotnet run --project API/API.csproj --launch-profile https
+   ```
+
+   From inside `API`, use `dotnet run --launch-profile https` instead. In Development, pending migrations are applied automatically at startup (`Database:ApplyMigrationsOnStartup` in `appsettings.Development.json`), which creates the tables and seeds the five amenities. To apply migrations manually from the repository root instead:
 
    ```powershell
    dotnet tool restore
    dotnet ef database update --project API
    ```
+
+5. Confirm the startup log says `Data store: MySQL` and the API finishes starting. In Workbench, verify the tables and migration history:
+
+   ```sql
+   USE rental_booking;
+   SHOW TABLES;
+   SELECT * FROM __EFMigrationsHistory;
+   ```
+
+   Open `https://localhost:7057/api/amenities` to verify a database-backed read. Register a test account through the client, restart the API, and log in again to check persistence. When using this HTTPS profile, set the client's Connection settings to `https://localhost:7057`.
+
+**Reconfigure the connection:** stop the API, rerun the appropriate `dotnet user-secrets set` command above with the new connection details, and restart. Setting the same key replaces its old value. To remove just the connection string or clear all secrets for this project, choose one of these commands from the repository root:
+
+```powershell
+# Remove only the database connection string.
+dotnet user-secrets --project API remove 'ConnectionStrings:RentalDb'
+
+# Alternatively, remove ALL user-secrets for this project.
+dotnet user-secrets --project API clear
+```
+
+Omit `--project API` when running inside the `API` folder. These commands change local configuration only; they do not change MySQL account passwords or delete database data. After removing the connection string, the API falls back to memory unless another configuration source supplies it.
 
 In MySQL mode, data and login-token keys (the `DataProtectionKeys` table) survive restarts, so tokens stay valid until they expire. All foreign keys use `ON DELETE RESTRICT`, so historical bookings and payments can't be cascade-deleted. Each request's data work runs in one SERIALIZABLE transaction (retried on deadlock), which prevents double-booking even with several API instances.
 

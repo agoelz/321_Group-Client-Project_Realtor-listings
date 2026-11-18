@@ -25,7 +25,7 @@ function saveSession(login) {
 }
 function signOut() { sessionStorage.removeItem(sessionKey); }
 class ApiError extends Error {
-    constructor(message, status) { super(message); this.status = status; }
+    constructor(message, status, errors) { super(message); this.status = status; this.errors = errors; }
 }
 async function api(path, { method = 'GET', body, signal, anonymous = false } = {}) {
     const headers = { Accept: 'application/json' };
@@ -50,7 +50,7 @@ async function api(path, { method = 'GET', body, signal, anonymous = false } = {
             window.dispatchEvent(new Event('session-expired'));
         }
         const details = data?.errors ? [...new Set(Object.values(data.errors).flat())].join(' ') : data?.detail || data?.title;
-        throw new ApiError(response.status === 401 && auth ? 'Your session has ended. Sign in again to continue.' : details || `Request failed (${response.status}).`, response.status);
+        throw new ApiError(response.status === 401 && auth ? 'Your session has ended. Sign in again to continue.' : details || `Request failed (${response.status}).`, response.status, data?.errors);
     }
     return data;
 }
