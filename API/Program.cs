@@ -46,6 +46,9 @@ builder.Services.AddSingleton<TimeProvider>(TimeProvider.System);
 builder.Services.AddScoped<IPasswordHasher<Customer>, PasswordHasher<Customer>>();
 builder.Services.AddScoped<AccountService>();
 builder.Services.AddScoped<RentalService>();
+builder.Services.AddSingleton<LocalPhotoStorage>();
+// Geoapify uses a query-string key; suppress HTTP-client URI logging for this client.
+builder.Services.AddHttpClient("Geoapify", client => client.Timeout = TimeSpan.FromSeconds(8)).RemoveAllLoggers();
 builder.Services.AddScoped<BookingService>();
 builder.Services.AddScoped<CommunityService>();
 if (useMySql)
@@ -66,6 +69,9 @@ builder.Services.AddExceptionHandler<ApiExceptionHandler>();
 builder.Services.AddRateLimiter(options =>
 {
     options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
+    options.AddPolicy("addresses", context => RateLimitPartition.GetFixedWindowLimiter(
+        context.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+        _ => new FixedWindowRateLimiterOptions { PermitLimit = 60, Window = TimeSpan.FromMinutes(1), QueueLimit = 0 }));
     options.AddPolicy("auth", context => RateLimitPartition.GetFixedWindowLimiter(
         context.Connection.RemoteIpAddress?.ToString() ?? "unknown",
         _ => new FixedWindowRateLimiterOptions { PermitLimit = 30, Window = TimeSpan.FromMinutes(1), QueueLimit = 0 }));

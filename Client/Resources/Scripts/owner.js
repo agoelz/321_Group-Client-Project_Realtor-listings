@@ -84,6 +84,7 @@ boot(async () => {
         }
         r.seasonalRates?.forEach(seasonRow); $('#add-season').onclick = () => seasonRow();
         const form = $('#rental-form');
+        window.TTown.addressAutocomplete(form);
         // Open any collapsed group containing an invalid field before browser validation focuses it.
         form.addEventListener('invalid', event => { for (let el = event.target.parentElement; el && el !== form; el = el.parentElement) if (el.tagName === 'DETAILS') el.open = true; }, true);
         bindForm(form, async (input, f) => {
@@ -105,7 +106,25 @@ boot(async () => {
     async function media(id) {
         const list = await all(`/rentals/${id}/photos`);
         if (selected !== id) return;
-        $('#media-tools').innerHTML = `<h2>Listing photos</h2><div class="gallery">${list.map(p => `<div>${photo(p.imageUrl, p.caption)}<p>${esc(p.caption)}</p><button class="link-button" type="button" data-delete-photo="${esc(p.photoId)}">Remove photo</button></div>`).join('')}</div><form id="photo-form" class="stack">${field('imageUrl', 'Photo URL', { type: 'url', required: true, maxLength: 2048, help: 'Use an HTTP(S) image URL. File uploads are not supported.' })}<div class="form-grid">${field('caption', 'Caption', {})}${field('displayOrder', 'Display order', { ...numeric(0, 1000, list.length), required: true })}</div><p data-feedback hidden></p><button class="button secondary" type="submit">Add photo</button></form>`;
+        $('#media-tools').innerHTML = `<h2>Listing photos</h2><div class="gallery">${list.map(p => `<div>${photo(p.imageUrl, p.caption)}<p>${esc(p.caption)}</p><button class="link-button" type="button" data-delete-photo="${esc(p.photoId)}">Remove photo</button></div>`).join('')}</div><form id="photo-form" class="stack">${field('imageUrl', 'Photo URL', { type: 'url', required: true, maxLength: 2048, help: 'Use an HTTP(S) image URL. Or upload a file using the form above.' })}<div class="form-grid">${field('caption', 'Caption', {})}${field('displayOrder', 'Display order', { ...numeric(0, 1000, list.length), required: true })}</div><p data-feedback hidden></p><button class="button secondary" type="submit">Add photo</button></form>`;
+        const upload = document.createElement('form'); upload.id = 'photo-upload-form'; upload.className = 'stack';
+        upload.innerHTML = `<h3>Upload a rental photo</h3><div class="search-field"><label for="rental-image-file">Choose image</label><input id="rental-image-file" name="file" type="file" accept="image/jpeg,image/png,image/webp" required aria-describedby="upload-help"><p id="upload-help" class="input-help">JPEG, PNG, or WebP. Maximum 8 MB, 8000 pixels per side, and 24 megapixels. Images are public; upload property photos only.</p></div><img id="upload-preview" alt="Selected rental photo preview" hidden style="max-width:100%;max-height:240px;object-fit:contain">${field('caption', 'Photo caption', { maxLength: 300 })}${field('displayOrder', 'Photo order', { ...numeric(0, 1000, list.length), required: true })}<p data-feedback hidden></p><button class="button primary" type="submit">Upload photo</button>`;
+        $('#photo-form').before(upload);
+        let previewUrl;
+        const fileInput = upload.elements.file;
+        fileInput.addEventListener('change', () => {
+            if (previewUrl) URL.revokeObjectURL(previewUrl);
+            const preview = $('#upload-preview'); preview.hidden = true; preview.removeAttribute('src');
+            const file = fileInput.files[0];
+            fileInput.setCustomValidity(file && (!file.size || file.size > 8 * 1024 * 1024) ? 'Choose an image between 1 byte and 8 MB.' : file && !['image/jpeg', 'image/png', 'image/webp'].includes(file.type) ? 'Choose a JPEG, PNG, or WebP image.' : '');
+            if (file && fileInput.validity.valid) { previewUrl = URL.createObjectURL(file); preview.src = previewUrl; preview.hidden = false; }
+        });
+        bindForm(upload, async (_, form) => {
+            await api(`/rentals/${id}/photos/upload`, { method: 'POST', body: new FormData(form) });
+            if (previewUrl) URL.revokeObjectURL(previewUrl);
+            await media(id);
+            notice($('#photo-upload-form [data-feedback]'), 'Photo uploaded and saved on this API computer.', 'success');
+        });
         bindForm($('#photo-form'), async data => { await api(`/rentals/${id}/photos`, { method: 'POST', body: data }); await media(id); });
         for (const b of document.querySelectorAll('[data-delete-photo]')) action(b, async () => { if (!confirm('Remove this photo from the listing?')) return; await api(`/rentals/${id}/photos/${b.dataset.deletePhoto}`, { method: 'DELETE' }); await media(id); });
     }

@@ -26,7 +26,7 @@ For the HTTPS API profile, trust its development certificate and choose `https:/
 | `booking.html?id=<rentalId>` | Rental details, photo gallery, rules, guest reviews, favorite saving, availability checks, estimated pricing, and reservation creation. The exact price comes from the booking response, not client totals. |
 | `account.html` | Registration, login, profile editing, favorite removal, and in-app notification records. Successful login returns to the originating page when applicable. |
 | `stays.html` | Paginated bookings and exact price snapshots; simulated payment and failure attempts, payment/refund history, cancellation, eligible arrival instructions, and completed-stay reviews/comment editing. |
-| `owner.html` | Host profile setup/editing; owned listings, publishing/drafting/archiving, all listing fields, amenities, seasonal rates, private operational details, photo URLs, manual date blocks, guest reservations and decisions, and review responses. |
+| `owner.html` | Host profile setup/editing; owned listings, publishing/drafting/archiving, all listing fields, amenities, seasonal rates, private operational details, photo uploads/previews and URLs, manual date blocks, guest reservations and decisions, and review responses. |
 
 Create a host account/profile and at least one Active listing to populate search. Use a separate guest account to book it. The old sample-property and keyword-based “AI planner” behavior has been removed because those features are not supplied by this API.
 
@@ -41,7 +41,7 @@ Create a host account/profile and at least one Active listing to populate search
 - All payments are explicitly simulated; no card details are requested. Refunds update the existing payment record. Cancellation is permitted only before the check-in date and follows the booked policy. The arrival-instructions endpoint may reject requests outside the eligible stay dates.
 - Reviews are available for completed bookings only. Existing reviews can have comments edited. Archived rentals may no longer be accessible to a guest; their bookings/payment history remain visible with an archived-rental label.
 - All rental fields can be managed, but the API does not support clearing nullable numeric values back to null. Leaving those blank on edit preserves their current value. Empty seasonal/amenity collections remove their assignments. Archive preserves business history.
-- No binary photo uploads, real payments, external notification delivery, AI matching, admin moderation, account verification, or password recovery are implied. Notifications are recorded in-app, not delivered by email/SMS. Data and authentication keys disappear when the API restarts.
+- No real payments, external notification delivery, AI matching, admin moderation, account verification, or password recovery are implied. Notifications are recorded in-app, not delivered by email/SMS. Data and authentication keys disappear when the API restarts.
 - User-provided text is escaped before rendering. Photo URLs accept only HTTP(S), never script URLs. Labels, visible focus, keyboard-accessible forms, status/error messages, empty states, and responsive layouts are included.
 
 ## Browser acceptance tests
@@ -66,3 +66,5 @@ cd ..
 ```
 
 Node.js is needed for tests only. The test suite covers host/guest registration, host profile and rental creation, date blocking, search, favorites, booking and server pricing, simulated payment/refund, rejected lifecycle transitions, profile updates, escaped untrusted content, responsive viewports, and expired sessions. API service and HTTP tests remain separately available under `API.Tests`.
+
+Photo uploads support JPEG, PNG, and WebP up to 8 MiB, 8000 pixels per side, and 24 megapixels. Use the upload form in the host listing editor. Files stay in the API computer's ignored `Uploads/rentals` folder and are removed when the uploaded photo is deleted. See the root README for persistence and backup details.

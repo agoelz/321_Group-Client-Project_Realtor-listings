@@ -77,10 +77,17 @@ public sealed class RentalService(IAppDataStore store, TimeProvider clock)
         var p = new RentalPhoto { RentalId = id, ImageUrl = request.ImageUrl, Caption = request.Caption, DisplayOrder = request.DisplayOrder };
         db.Add(p); return Mapping.Photo(p);
     });
-    public void DeletePhoto(Guid caller, Guid id, Guid photoId) => store.Execute(db =>
+    public void RequirePhotoOwner(Guid caller, Guid id) => store.Execute(db => { Rules.OwnedRental(db, id, caller); return true; });
+    public PhotoResponse AddUploadedPhoto(Guid caller, Guid id, string url, string caption, int order) => store.Execute(db =>
+    {
+        Rules.OwnedRental(db, id, caller);
+        var photo = new RentalPhoto { RentalId = id, ImageUrl = url, Caption = caption, DisplayOrder = order };
+        db.Add(photo); return Mapping.Photo(photo);
+    });
+    public string DeletePhoto(Guid caller, Guid id, Guid photoId) => store.Execute(db =>
     {
         Rules.OwnedRental(db, id, caller); var p = Rules.Find<RentalPhoto>(db, photoId);
-        Rules.Require(p.RentalId == id, 404, "Photo not found."); db.Remove(p); return true;
+        Rules.Require(p.RentalId == id, 404, "Photo not found."); db.Remove(p); return p.ImageUrl;
     });
     public IReadOnlyList<AvailabilityResponse> Availability(Guid id, Guid? caller, AvailabilityQuery q) => store.Execute(db =>
     {

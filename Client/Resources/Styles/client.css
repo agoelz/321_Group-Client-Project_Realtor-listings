@@ -1,4 +1,7 @@
 /* Extends the original T-Town palette and layouts. */
+.address-suggestions { border: 1px solid #aebdc5; border-radius: 4px; background: white; max-height: 280px; overflow-y: auto; }
+.address-suggestions [role="option"] { padding: 12px; cursor: pointer; border-bottom: 1px solid #e3e7e9; }
+.address-suggestions [role="option"]:hover, .address-suggestions [aria-selected="true"] { background: #e6f0f5; color: #234f67; }
 .booking-calendar { margin-bottom: 28px; }
 .range-calendar { display: grid; gap: 14px; min-width: 0; }
 .range-calendar .actions button { border: 1px solid #aebdc5; border-radius: 5px; background: white; padding: 10px 16px; cursor: pointer; }

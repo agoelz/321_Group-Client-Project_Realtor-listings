@@ -24,7 +24,27 @@ Start by creating an account, opening **Host dashboard**, creating a host profil
 
 The client includes search and amenity filters, rental details and availability, registration/login, profile editing, favorites, notifications, booking requests, price snapshots, simulated payments/failures/refunds, cancellations, arrival instructions, completed-stay reviews, and host listing/profile/photo/seasonal-rate/calendar/reservation/review-response tools. See [Client/README.md](Client/README.md) for page details, limitations, and browser-test instructions.
 
-### Database (MySQL)
+### Address autocomplete (Geoapify)
+
+Create a Geoapify account and project at [Geoapify](https://myprojects.geoapify.com/), then copy its API key. From the repository root, save it outside Git using:
+
+```powershell
+dotnet user-secrets --project API set 'Geoapify:ApiKey' 'YOUR_API_KEY'
+```
+
+If your terminal is already inside `API`, use:
+
+```powershell
+dotnet user-secrets set 'Geoapify:ApiKey' 'YOUR_API_KEY'
+```
+
+Restart the API in Development and refresh the host dashboard. In a listing's Location section, type at least three characters into **Street address**, then click a suggestion or use arrow keys and Enter. The selection fills street address, city, state, ZIP, latitude, longitude, and the property time zone (from Geoapify?s `timezone.name`). Missing coordinates or time zone are cleared so values from a previous address are not reused; enter a missing time zone manually. Review the result and enter apartment/unit separately; all fields remain editable. Search is restricted to US addresses. Missing provider components are left blank for manual entry.
+
+Each teammate configures their own key. Keys persist locally across restarts; rerun the set command to replace one. For deployments, use the `Geoapify__ApiKey` environment variable. Never place a real key in JavaScript, appsettings files, or Git.
+
+The signed-in frontend calls `GET /api/locations/autocomplete?text=...`; the backend calls Geoapify with the key. Queries wait 350 ms after typing and cancel stale requests. The endpoint allows 60 requests per minute per IP; your Geoapify plan also imposes quotas. Missing keys, lookup errors, and empty results leave manual entry available. Address text is sent to Geoapify; autocomplete is not proof of postal deliverability. Geoapify/OpenStreetMap attribution is displayed beneath the field. See [Geoapify's API documentation](https://apidocs.geoapify.com/docs/geocoding/address-autocomplete/).
+
+### MySQL setup
 
 The API stores data in **MySQL** through EF Core (Oracle's `MySql.EntityFrameworkCore` provider) when a `RentalDb` connection string is configured. **Without a connection string it falls back to the in-memory store**, where all data and login tokens are lost on restart. The startup log prints which one is active (`Data store: MySQL` or `Data store: in-memory`).
 
@@ -252,7 +272,7 @@ All specified entities are in `API/Models/Entities.cs`; separate request/respons
 | Booking | All requested party counts, dates, requests, confirmations, lifecycle/cancellation fields and price snapshot fields. Adds AccommodationTotal, SecurityDeposit, and snapshotted CancellationPolicy. NumberOfGuests and NumberOfNights are derived. |
 | Payment | All required fields; PaymentMethod is Simulated, Currency is USD, TransactionType is Charge, and provider transaction ID is null because no processor exists. Each attempt has its own GUID and receipt number. Refund amount/status is recorded on that charge. Pending and other payment enum values are reserved where no public transition exists. |
 | Review | All six integer ratings (1–5), related booking/customer/rental IDs, comments, UTC submission instant, host response and internal IsHidden. Hide/moderation is unimplemented. PATCH edits comments only; rating changes are deliberately unsupported. |
-| RentalPhoto | URL, caption, display order, rental ID. HTTP(S) URLs only, metadata only; no binary uploads, remote fetching, or image storage. Display order may tie; ID breaks ties deterministically. |
+| RentalPhoto | URL, caption, display order, rental ID. External HTTP(S) URLs or generated local upload URLs; image files stay on disk and metadata stays in the configured data store. Display order may tie; ID breaks ties deterministically. |
 | Availability | RentalDateBlock replaces AvailabilityCalendar; its Id is the logical calendar ID. Records represent manual blocked days only and are unique per rental/date. Calendar responses derive Available/Blocked/Reserved. Block reasons are internal host-supplied notes, never public. Unblocking cannot erase a booking. No blanket records are pre-created. |
 | Notification | All required relationship/type/delivery fields; no actual sending, SentDate remains null. |
 | Favorite | GUID, customer/rental links and UTC saved timestamp; pair uniqueness enforced. |
@@ -261,8 +281,20 @@ Property status enum: Draft, PendingReview, Active, Suspended. Hosts may select 
 
 ### Limitations and future persistence
 
-The existing permissive CORS policy is preserved and applied. CORS is **not authentication or authorization**. Restrict origins for production; this API uses bearer headers, not cookies, and does not combine wildcard origins with credentialed CORS. This is a single-process course backend, with no durable accounts, bookings, token revocation, uploads, payment processing, notification delivery, moderation, or external verification. Keep production identity/payment work separate from the simulated course workflow.
+The existing permissive CORS policy is preserved and applied. CORS is **not authentication or authorization**. Restrict origins for production; this API uses bearer headers, not cookies, and does not combine wildcard origins with credentialed CORS. This is a single-process course backend, with MySQL persistence and local image uploads, but no token revocation, real payment processing, notification delivery, moderation, or external verification. Keep production identity/payment work separate from the simulated course workflow.
 
 `IAppDataStore.Execute` and `IDataSession` isolate data access; callbacks keep entity references inside the synchronized unit of work and return DTOs. A future MySQL adapter must replace the singleton in-memory implementation with database transactions/repositories, add uniqueness and relationship constraints, and enforce overlapping-booking protection across instances. Retain the DTOs/controllers and business rules where practical; query methods may need asynchronous database I/O and efficient database-side filtering. No part of that database upgrade is implemented here.
 
 The repository already tracks API `bin`/`obj` artifacts. Builds change those generated files; `.gitignore` prevents additional generated files from being added but does not untrack existing ones. Review source changes separately before committing, and follow the branch rule at the top of this README.
+
+
+### Local rental photo uploads
+
+In Host dashboard, save/select a listing and use **Upload a rental photo** under Listing photos. Choose a file, review its preview, optionally enter a caption and display order, then click **Upload photo**. The existing URL form remains available. Removing a locally uploaded photo removes both its database record and its image file; external image URLs are never fetched or deleted.
+
+- `POST /api/rentals/{id}/photos/upload` accepts multipart form fields `file`, `caption`, and `displayOrder`. A bearer token belonging to the rental's host is required.
+- Supported input: JPEG, PNG, WebP; maximum 8 MiB, 8000 pixels per side, and 24 million pixels. The API checks actual contents, decodes the image, and saves a normalized JPEG (first frame only), applying orientation and discarding metadata. It does not trust the supplied filename or MIME type. Image decoding uses [SkiaSharp](https://www.nuget.org/packages/SkiaSharp).
+- Files are saved under `API/Uploads/rentals/` during normal project runs. The directory is created automatically on first upload, outside `bin` and `obj`. Files survive API and computer restarts. MySQL retains the associated photo records; in-memory mode loses the records on restart even though the files remain.
+- Generated URLs use `/api/rental-images/{generated-id}.jpg` and resolve against the client's API address. Images are publicly accessible to anyone with their URL, including draft-listing images. Upload property photos, not private documents.
+- `.gitignore` excludes all of `API/Uploads/`; the project also excludes uploads from publish output. No uploaded images are committed by a normal `git add .`. Back up this folder separately alongside the MySQL database. Deleting/resetting the database does not delete files; orphaned images require manual cleanup. A file-deletion failure is logged for manual cleanup.
+- Files remain on the machine running the API, not each visitor's computer. Deployments need persistent storage and a backup plan; this implementation does not copy images to a cloud service. Windows and macOS native image libraries come with the dependency; Linux deployments additionally need the matching SkiaSharp Linux native-assets package.

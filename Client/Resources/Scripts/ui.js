@@ -13,7 +13,7 @@ const params = new URLSearchParams(location.search);
 const guid = value => /^[a-f\d]{8}-[a-f\d]{4}-[a-f\d]{4}-[a-f\d]{4}-[a-f\d]{12}$/i.test(value || '');
 function today(zone) { return new Intl.DateTimeFormat('en-CA', { timeZone: zone || undefined, year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date()); }
 function addDays(value, count) { const d = new Date(`${value}T12:00:00Z`); d.setUTCDate(d.getUTCDate() + count); return d.toISOString().slice(0, 10); }
-function safeImage(value) { try { const url = new URL(value); return ['https:', 'http:'].includes(url.protocol) ? url.href : ''; } catch { return ''; } }
+function safeImage(value) { try { const url = /^\/api\/rental-images\/[a-f0-9]{32}\.jpg$/.test(value) ? new URL(value, apiBase()) : new URL(value); return ['https:', 'http:'].includes(url.protocol) ? url.href : ''; } catch { return ''; } }
 function photo(url, caption = 'Rental photo', className = '') {
     return safeImage(url) ? `<img class="${esc(className)}" src="${esc(safeImage(url))}" alt="${esc(caption)}" loading="lazy" referrerpolicy="no-referrer">` : '<div class="photo-placeholder"><span aria-hidden="true">⌂</span><span>Make room for your next stay</span></div>';
 }
@@ -158,7 +158,7 @@ function mount() {
         bindForm($('form', dialog), data => { setBase(data.apiAddress); location.reload(); });
         dialog.showModal();
     });
-    document.addEventListener('error', event => { if (event.target instanceof HTMLImageElement) event.target.replaceWith(Object.assign(document.createElement('div'), { className: 'photo-placeholder', textContent: 'Photo unavailable' })); }, true);
+    document.addEventListener('error', event => { if (event.target.id === 'upload-preview') { event.target.hidden = true; return; } if (event.target instanceof HTMLImageElement) event.target.replaceWith(Object.assign(document.createElement('div'), { className: 'photo-placeholder', textContent: 'Photo unavailable' })); }, true);
 }
 async function boot(render) {
     mount();

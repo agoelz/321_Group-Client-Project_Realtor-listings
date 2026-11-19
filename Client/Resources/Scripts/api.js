@@ -29,13 +29,13 @@ class ApiError extends Error {
 }
 async function api(path, { method = 'GET', body, signal, anonymous = false } = {}) {
     const headers = { Accept: 'application/json' };
-    if (body !== undefined) headers['Content-Type'] = 'application/json';
+    if (body !== undefined && !(body instanceof FormData)) headers['Content-Type'] = 'application/json';
     const auth = !anonymous && session();
     if (auth) headers.Authorization = `Bearer ${auth.token}`;
     let response;
     try {
         response = await fetch(`${apiBase()}/api${path}`, {
-            method, headers, body: body === undefined ? undefined : JSON.stringify(body),
+            method, headers, body: body instanceof FormData ? body : body === undefined ? undefined : JSON.stringify(body),
             signal: signal || AbortSignal.timeout(20000), credentials: 'omit', cache: 'no-store'
         });
     } catch (error) {
