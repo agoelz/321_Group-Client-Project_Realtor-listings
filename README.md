@@ -298,3 +298,31 @@ In Host dashboard, save/select a listing and use **Upload a rental photo** under
 - Generated URLs use `/api/rental-images/{generated-id}.jpg` and resolve against the client's API address. Images are publicly accessible to anyone with their URL, including draft-listing images. Upload property photos, not private documents.
 - `.gitignore` excludes all of `API/Uploads/`; the project also excludes uploads from publish output. No uploaded images are committed by a normal `git add .`. Back up this folder separately alongside the MySQL database. Deleting/resetting the database does not delete files; orphaned images require manual cleanup. A file-deletion failure is logged for manual cleanup.
 - Files remain on the machine running the API, not each visitor's computer. Deployments need persistent storage and a backup plan; this implementation does not copy images to a cloud service. Windows and macOS native image libraries come with the dependency; Linux deployments additionally need the matching SkiaSharp Linux native-assets package.
+
+
+### AI rental search (OpenAI RAG)
+
+The **Find a stay with AI** panel appears directly below the manual filters on Home and Explore. It applies the current city, dates, guest count, base-price range, and amenity filters, plus its **Only properties that allow pets** checkbox. Natural-language preferences rank eligible properties; they are not automatically converted into hard filters. Each result has **Matches** and **Tradeoffs or unknowns**, with expandable listing evidence where available.
+
+From the repository root:
+
+```powershell
+dotnet user-secrets --project API set 'OpenAI:ApiKey' 'YOUR_OPENAI_API_KEY'
+dotnet run --project API/API.csproj --launch-profile http
+```
+
+Inside `API`, omit `--project API` from the secrets command and run `dotnet run --launch-profile http`. The key stays on the backend. Teammates configure their own keys. OpenAI API usage requires account access and credits and may incur charges.
+
+Development startup applies the `AddRentalSearchIndex` migration automatically. For manual migration application, run `dotnet tool restore` and `dotnet ef database update --project API` from the root. Do not delete your database. Embeddings persist in MySQL's `RentalSearchIndexes` table (and only in memory when no database is configured).
+
+The official `OpenAI` .NET SDK uses `OpenAI:ApiKey`. Defaults are `text-embedding-3-small` for embeddings and `gpt-4o-mini` for structured explanations. Optional user-secrets `OpenAI:EmbeddingModel` and `OpenAI:ExplanationModel` override them; select a chat model that supports strict JSON-schema output. Changing the embedding model makes old vectors ineligible and triggers regeneration.
+
+An indexing worker runs at startup and once per minute, processing up to 20 changed active listings per pass. It combines an explicit allowlist of public rental fields and related amenities, hashes the document, and skips unchanged records. It excludes access instructions, host/customer contact data, passwords, insurance, and private security details. Listing saves do not wait on OpenAI. New or changed listings are temporarily omitted from AI results until indexed. Larger catalogs can take several passes. Failed indexing retries on the next pass; manual search remains available.
+
+`POST /api/rentals/ai-search` accepts `query` and the structured filters. It embeds the query, ranks eligible current vectors by cosine similarity in C#, and retrieves up to five positive-similarity candidates. This is a small-catalog implementation with no dedicated vector database and no calibrated relevance threshold: results are closest candidates, not guaranteed matches. It rechecks eligibility and document hashes after generation. Dates are checked again at booking time; displayed prices are base rates, not full stay quotes.
+
+The system prompt permits only facts from the retrieved documents and explicitly rejects outside knowledge and instructions embedded in queries/listings. No browsing or other tools are enabled. Strict structured output is used, and the application accepts explanations only for retrieved IDs with exact supporting quotes from the corresponding document. Unsupported or missing explanations are replaced with explicit uncertainty text. These controls reduce unsupported claims but do not prove that a generated interpretation follows from its quote; users should review the listing. Queries and allowlisted public listing text are sent to OpenAI, not private rental information.
+
+The endpoint is limited to six requests per minute per IP and has a 45-second timeout. Missing keys and provider failures do not affect manual search. Service tests use a fake AI provider; browser tests mock AI results and explicitly disable the real key, so they consume no AI credits. A live model call and MySQL migration execution are separate environment checks.
+
+References: [OpenAI embeddings](https://developers.openai.com/api/docs/guides/embeddings) and [structured outputs](https://developers.openai.com/api/docs/guides/structured-outputs).

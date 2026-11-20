@@ -118,3 +118,8 @@ dialog::backdrop { background: #14253088; }
 @media (max-width: 800px) { .detail-layout, .auth-layout, .booking-record .split { grid-template-columns: 1fr; } .property-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (max-width: 540px) { .form-grid, .property-grid, .season-row { grid-template-columns: 1fr; } .panel { padding: 20px; } .site-footer { flex-direction: column; align-items: flex-start; } .gallery > img:first-child { height: 240px; } .page-content { padding-top: 24px; } }
 @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } * { transition: none !important; } }
+
+.ai-search-panel { margin-bottom: 32px; display: grid; gap: 18px; }
+.ai-search-panel ul { padding-left: 20px; margin: 10px 0 18px; }
+.ai-search-panel li { margin-bottom: 10px; overflow-wrap: anywhere; }
+.ai-search-panel q { font-size: 12px; white-space: pre-wrap; }

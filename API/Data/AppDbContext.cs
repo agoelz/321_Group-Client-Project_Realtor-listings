@@ -24,6 +24,7 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
     public DbSet<Customer> Customers => Set<Customer>();
     public DbSet<Host> Hosts => Set<Host>();
     public DbSet<Rental> Rentals => Set<Rental>();
+    public DbSet<RentalSearchIndex> RentalSearchIndexes => Set<RentalSearchIndex>();
     public DbSet<Amenity> Amenities => Set<Amenity>();
     public DbSet<RentalAmenity> RentalAmenities => Set<RentalAmenity>();
     public DbSet<RentalSeasonalRate> RentalSeasonalRates => Set<RentalSeasonalRate>();
@@ -56,6 +57,13 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
     {
         // Historical records must never disappear through cascades, so every relationship is Restrict.
         const DeleteBehavior keep = DeleteBehavior.Restrict;
+        m.Entity<RentalSearchIndex>(e =>
+        {
+            e.Property(x => x.SourceHash).HasMaxLength(64);
+            e.Property(x => x.Model).HasMaxLength(100);
+            e.Property(x => x.VectorJson).HasColumnType("longtext");
+            e.HasOne<Rental>().WithOne().HasForeignKey<RentalSearchIndex>(x => x.Id).OnDelete(keep);
+        });
 
         m.Entity<Customer>(e =>
         {

@@ -68,3 +68,5 @@ cd ..
 Node.js is needed for tests only. The test suite covers host/guest registration, host profile and rental creation, date blocking, search, favorites, booking and server pricing, simulated payment/refund, rejected lifecycle transitions, profile updates, escaped untrusted content, responsive viewports, and expired sessions. API service and HTTP tests remain separately available under `API.Tests`.
 
 Photo uploads support JPEG, PNG, and WebP up to 8 MiB, 8000 pixels per side, and 24 megapixels. Use the upload form in the host listing editor. Files stay in the API computer's ignored `Uploads/rentals` folder and are removed when the uploaded photo is deleted. See the root README for persistence and backup details.
+
+AI search is below the manual filters on Home and Explore. It respects those filters and returns up to five ranked listings with matching details, tradeoffs/unknowns, and supporting listing quotes. Natural-language text ranks results; use the manual filters for firm requirements. See the root README for OpenAI key setup, indexing, migration, and model configuration.

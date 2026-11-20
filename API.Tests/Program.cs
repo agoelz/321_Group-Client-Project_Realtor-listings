@@ -120,10 +120,58 @@ Reject(409, () => community.Review(guest, pending.BookingId, Rating()), "one rev
 Check(rentals.Get(pendingRental, null).AverageRating == 5m, "ratings derived from reviews");
 Check(community.Notifications(guest, new()).Items.All(n => n.SentDate is null && n.DeliveryStatus == "RecordedOnly"), "notifications do not claim delivery");
 Check(new InMemoryAppDataStore().Execute(db => !db.All<Customer>().Any() && !db.All<Booking>().Any()), "new store has no prior account or booking data");
+// AI retrieval uses fake model responses: no API key, network, or credits required.
+var aiStore = new InMemoryAppDataStore();
+var aiProvider = new TestAiProvider();
+var indexedId = Guid.NewGuid();
+aiStore.Execute(db => {
+    db.Add(new Rental { Id = indexedId, ListingTitle = "Quiet cottage", Description = "Quiet home", City = "Tuscaloosa", State = "AL", MaximumGuests = 4, NightlyRate = 100, PropertyStatus = PropertyStatus.Active, AccessInstructions = "SECRET-DOOR", InsuranceInformation = "SECRET-INSURANCE", SecurityFeatures = "SECRET-SECURITY", PetPolicy = PetPolicy.NotAllowed });
+    db.Add(new Rental { ListingTitle = "Private draft", PropertyStatus = PropertyStatus.Draft });
+    var amenity = db.All<Amenity>().First(a => a.Name == "Washer");
+    db.Add(new RentalAmenity { RentalId = indexedId, AmenityId = amenity.Id }); return true;
+});
+var aiSearch = new RentalAiSearch(aiStore, aiProvider, clock);
+await aiSearch.Refresh(default);
+Check(aiProvider.Inputs.Count == 1 && aiProvider.Inputs[0].Contains("Washer") && !aiProvider.Inputs[0].Contains("SECRET"), "AI document joins amenities and excludes private data and drafts");
+await aiSearch.Refresh(default);
+Check(aiProvider.Inputs.Count == 1, "unchanged AI index reuses stored embeddings");
+var aiResult = await aiSearch.Search(new() { Query = "quiet laundry", MaxPrice = 150 }, default);
+Check(aiResult.Items.Length == 1 && aiResult.Items[0].Matches[0].Evidence == "Washer", "AI retrieval returns evidence-backed listing matches");
+Check(aiResult.Items[0].Caveats.All(c => !c.Text.Contains("invented")), "AI rejects unsupported evidence and supplies uncertainty fallback");
+Check((await aiSearch.Search(new() { Query = "quiet", PetsAllowed = true }, default)).Items.Length == 0, "AI enforces pets filter before retrieval");
+Check((await aiSearch.Search(new() { Query = "quiet", Guests = 5 }, default)).Items.Length == 0, "AI enforces guest capacity");
+Check((await aiSearch.Search(new() { Query = "quiet", MaxPrice = 50 }, default)).Items.Length == 0, "AI enforces numeric price limits");
+aiStore.Execute(db => { db.Add(new RentalDateBlock { RentalId = indexedId, Date = new DateOnly(2035, 2, 1) }); return true; });
+Check((await aiSearch.Search(new() { Query = "quiet", Start = new(2035, 2, 1), End = new(2035, 2, 3) }, default)).Items.Length == 0, "AI excludes blocked stays");
+aiProvider.FailExplain = true;
+Check((await aiSearch.Search(new() { Query = "quiet" }, default)).Items[0].Matches[0].Evidence == "", "AI explanation failure retains retrieved cards with explicit fallback");
+aiStore.Execute(db => { db.Find<Rental>(indexedId)!.Description = "Updated home"; return true; });
+Check((await aiSearch.Search(new() { Query = "quiet" }, default)).Items.Length == 0, "AI does not serve stale embeddings after listing edits");
+await aiSearch.Refresh(default);
+Check(aiStore.Execute(db => db.Find<RentalSearchIndex>(indexedId)!.SourceHash == RentalAiSearch.Document(db, db.Find<Rental>(indexedId)!).Hash), "AI refresh updates source hashes");
+aiStore.Execute(db => { db.Find<Rental>(indexedId)!.PropertyStatus = PropertyStatus.Draft; return true; });
+Check((await aiSearch.Search(new() { Query = "quiet" }, default)).Items.Length == 0, "AI excludes newly archived rentals");
+await aiSearch.Refresh(default);
+Check(aiStore.Execute(db => !db.All<RentalSearchIndex>().Any()), "AI removes archived index entries");
+Check(Math.Abs(RentalAiSearch.Similarity([1, 0], [1, 0]) - 1) < .00001 && RentalAiSearch.Similarity([0, 0], [1, 0]) == -1, "AI cosine similarity handles zero vectors");
 Console.WriteLine($"All {checks} service checks passed.");
 
 sealed class TestClock(DateTimeOffset utc) : TimeProvider
 {
     public DateTimeOffset Utc { get; set; } = utc;
     public override DateTimeOffset GetUtcNow() => Utc;
+}
+
+sealed class TestAiProvider : IRentalAiProvider
+{
+    public bool Enabled => true;
+    public string EmbeddingModel => "test-embedding";
+    public List<string> Inputs { get; } = [];
+    public bool FailExplain { get; set; }
+    public Task<float[]> Embed(string text, CancellationToken ct) { Inputs.Add(text); return Task.FromResult<float[]>([1, 0]); }
+    public Task<AiExplanation[]> Explain(string query, SearchDocument[] documents, CancellationToken ct)
+    {
+        if (FailExplain) throw new InvalidOperationException("Test failure");
+        return Task.FromResult(documents.Select(d => new AiExplanation(d.RentalId, [new("Laundry is listed.", "Washer")], [new("invented pool", "private infinity pool")])).ToArray());
+    }
 }

@@ -47,6 +47,9 @@ builder.Services.AddScoped<IPasswordHasher<Customer>, PasswordHasher<Customer>>(
 builder.Services.AddScoped<AccountService>();
 builder.Services.AddScoped<RentalService>();
 builder.Services.AddSingleton<LocalPhotoStorage>();
+builder.Services.AddSingleton<IRentalAiProvider, RentalAiProvider>();
+builder.Services.AddScoped<RentalAiSearch>();
+builder.Services.AddHostedService<RentalIndexWorker>();
 // Geoapify uses a query-string key; suppress HTTP-client URI logging for this client.
 builder.Services.AddHttpClient("Geoapify", client => client.Timeout = TimeSpan.FromSeconds(8)).RemoveAllLoggers();
 builder.Services.AddScoped<BookingService>();
@@ -69,6 +72,9 @@ builder.Services.AddExceptionHandler<ApiExceptionHandler>();
 builder.Services.AddRateLimiter(options =>
 {
     options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
+    options.AddPolicy("ai-search", context => RateLimitPartition.GetFixedWindowLimiter(
+        context.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+        _ => new FixedWindowRateLimiterOptions { PermitLimit = 6, Window = TimeSpan.FromMinutes(1), QueueLimit = 0 }));
     options.AddPolicy("addresses", context => RateLimitPartition.GetFixedWindowLimiter(
         context.Connection.RemoteIpAddress?.ToString() ?? "unknown",
         _ => new FixedWindowRateLimiterOptions { PermitLimit = 60, Window = TimeSpan.FromMinutes(1), QueueLimit = 0 }));

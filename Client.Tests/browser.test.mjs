@@ -27,7 +27,7 @@ const socket = netServer();
 await new Promise(resolve => socket.listen(0, '127.0.0.1', resolve));
 const port = socket.address().port; await new Promise(resolve => socket.close(resolve));
 const apiBase = `http://127.0.0.1:${port}`;
-const processApi = spawn('dotnet', [resolve(root, 'API/bin/Debug/net10.0/API.dll'), '--urls', apiBase, '--ConnectionStrings:RentalDb='], {
+const processApi = spawn('dotnet', [resolve(root, 'API/bin/Debug/net10.0/API.dll'), '--urls', apiBase, '--ConnectionStrings:RentalDb=', '--OpenAI:ApiKey='], {
     cwd: resolve(root, 'API'), stdio: 'ignore', windowsHide: true,
     env: { ...process.env, ASPNETCORE_ENVIRONMENT: 'Development', Logging__EventLog__LogLevel__Default: 'None' }
 });
@@ -189,6 +189,34 @@ try {
     pass('Upload endpoint rejects anonymous users, other owners, oversized files, and oversized dimensions');
     await guest.getByRole('link', { name: 'Explore', exact: true }).click();
     await expect(guest.locator('.property-card')).toHaveCount(1);
+    const aiRental = (await (await guest.request.get(`${apiBase}/api/rentals`)).json()).items[0];
+    let aiRequests = 0;
+    await guest.route('**/api/rentals/ai-search', async route => {
+        const body = route.request().postDataJSON();
+        expect(body.guests).toBe(4); expect(body.maxPrice).toBe(200);
+        aiRequests++;
+        if (aiRequests === 2) return route.fulfill({ status: 503, json: { title: 'AI search is temporarily unavailable.' } });
+        return route.fulfill({ json: { notice: 'Closest indexed matches, not guaranteed fits.', items: [{ rental: aiRental, matches: [{ text: 'Room for your group.', evidence: 'MaximumGuests: 4' }], caveats: [{ text: '<img src=x onerror=alert(1)> quietness is not established.', evidence: '' }] }] } });
+    });
+    await guest.locator('#search-form').getByLabel('Guests', { exact: true }).fill('4');
+    await guest.locator('#search-form summary').click();
+    await guest.locator('#search-form').getByLabel('Maximum nightly rate').fill('200');
+    await guest.locator('#ai-search-form').getByLabel('What are you looking for?').fill('Quiet home for a family with laundry');
+    await guest.getByRole('button', { name: 'Find AI matches' }).click();
+    await expect(guest.locator('#ai-results article')).toHaveCount(1);
+    await expect(guest.locator('#ai-results')).toContainText('Tradeoffs or unknowns');
+    await expect(guest.locator('#ai-results img')).toHaveCount(0);
+    expect(await guest.locator('.search-panel').evaluate(el => el.nextElementSibling.classList.contains('ai-search-panel'))).toBeTruthy();
+    await guest.screenshot({ path: resolve(artifacts, 'ai-search-desktop.png'), fullPage: true });
+    await guest.setViewportSize({ width: 390, height: 844 });
+    expect(await guest.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBeTruthy();
+    await guest.screenshot({ path: resolve(artifacts, 'ai-search-mobile.png'), fullPage: true });
+    await guest.setViewportSize({ width: 1440, height: 1000 });
+    await guest.getByRole('button', { name: 'Find AI matches' }).click();
+    await expect(guest.locator('#ai-search-form [data-feedback]')).toContainText('temporarily unavailable');
+    await guest.locator('#search-form').getByLabel('Guests', { exact: true }).fill('');
+    await guest.locator('#search-form').getByLabel('Maximum nightly rate').fill('');
+    pass('AI panel applies manual filters, displays grounded matches/caveats safely, and preserves manual search on failure');
     await guest.locator('#search-form').getByLabel('Where to?').fill('No-such-city');
     await guest.getByRole('button', { name: 'Find a rental' }).click();
     await expect(guest.getByText('No stays found just yet.')).toBeVisible();
