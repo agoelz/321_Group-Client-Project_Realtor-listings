@@ -5,3 +5,4 @@
 *.user
 **/node_modules/
 Client.Tests/artifacts/
+API/Uploads/

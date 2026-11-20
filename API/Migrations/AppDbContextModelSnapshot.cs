@@ -652,6 +652,33 @@ namespace API.Migrations
                     b.ToTable("RentalPhotos");
                 });
 
+            modelBuilder.Entity("API.Models.RentalSearchIndex", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("char(36)");
+
+                    b.Property<DateTime>("IndexedAt")
+                        .HasColumnType("datetime(6)");
+
+                    b.Property<string>("Model")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("varchar(100)");
+
+                    b.Property<string>("SourceHash")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("varchar(64)");
+
+                    b.Property<string>("VectorJson")
+                        .IsRequired()
+                        .HasColumnType("longtext");
+
+                    b.HasKey("Id");
+
+                    b.ToTable("RentalSearchIndexes");
+                });
+
             modelBuilder.Entity("API.Models.RentalSeasonalRate", b =>
                 {
                     b.Property<Guid>("Id")
@@ -859,6 +886,15 @@ namespace API.Migrations
                     b.HasOne("API.Models.Rental", null)
                         .WithMany()
                         .HasForeignKey("RentalId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("API.Models.RentalSearchIndex", b =>
+                {
+                    b.HasOne("API.Models.Rental", null)
+                        .WithOne()
+                        .HasForeignKey("API.Models.RentalSearchIndex", "Id")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
                 });

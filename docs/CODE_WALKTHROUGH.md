@@ -53,7 +53,7 @@ The services keep each operation in a `store.Execute` callback: load records, au
 
 ## Client structure
 
-The frontend has one HTML shell, `Client/index.html`, and one JavaScript file, `Client/Resources/Scripts/app.js`. All helpers and page factories are scoped inside the script's enclosing function; no frontend build step is needed. Larger templates live in named markup functions, while loading and event handlers stay in each page's setup flow.
+The frontend has one HTML shell, `Client/index.html`, and one JavaScript file, `Client/Resources/Scripts/app.js`. All helpers and page factories are scoped inside the script's enclosing function; no frontend build step is needed. View markup and event handlers live in each page factory; the home hero template lives in index.html.
 
 - `createApiClient`: HTTP requests, session storage, server configuration, and cancellation tied to the active route.
 - `createUI`: shared form conversion, feedback, navigation, and duplicate-submission protection.
@@ -61,7 +61,8 @@ The frontend has one HTML shell, `Client/index.html`, and one JavaScript file, `
 - `createBookingPage`: rental details, price estimates, and reservation actions.
 - `createOwnerPage`: host profile, listing editor, photos, availability, and guest reservations.
 - `createStaysPage`: reservation cards, payments, cancellations, reviews, and shared host controls.
-- `createSearchPage`: search forms, filters, and paginated results for home and search views.
+- `createSearchPage`: search forms, filters, AI matches, and paginated results for home and search views.
+- `createCalendar` and `createAddressAutocomplete`: shared date selection and host address suggestions.
 - `pages`, `navigate`, and `renderRoute`: hash routes, back/forward navigation, unknown-route recovery, and cancellation of pending requests when leaving a view.
 
 Routes work both from `file://` and over HTTP. The API remains authoritative for prices, permissions, and booking state changes. Rendering escapes user-provided text.

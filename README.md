@@ -8,6 +8,64 @@ MAKE BRANCH FOLDERS BEFORE COMMITING THE CHANGE
 
 The `API` project is a controller-based ASP.NET Core 10 backend. The `Client` folder contains a connected, responsive HTML/CSS/JavaScript frontend using the existing T-Town Rentals design.
 
+### Setup instructions (copy and paste)
+
+1. **Install the required software.** Install the .NET 10 SDK and MySQL Server 8.0 or newer. Start MySQL, then open PowerShell in the project folder containing `API` and `Client`. Replace every `YOUR_...` placeholder before running a command.
+
+2. **Sign in to MySQL.** Run this in PowerShell and enter your MySQL root password when prompted:
+
+   ```powershell
+   mysql --host=localhost --port=3306 --user=root --password
+   ```
+
+   If `mysql` is not recognized, connect as root in MySQL Workbench instead.
+
+3. **Create the database and app user.** Run this SQL once in the MySQL prompt or a Workbench query tab. Replace `YOUR_MYSQL_PASSWORD` with a password for the new app user:
+
+   ```sql
+   CREATE DATABASE rental_booking CHARACTER SET utf8mb4;
+   CREATE USER 'rental_app'@'localhost' IDENTIFIED BY 'YOUR_MYSQL_PASSWORD';
+   GRANT ALL PRIVILEGES ON rental_booking.* TO 'rental_app'@'localhost';
+   ```
+
+   If you already created this database and user, reuse them. Type `exit` to leave the MySQL prompt and return to PowerShell.
+
+4. **Save the database connection.** Run this in PowerShell using the same app-user password from step 3. Change `3306` if your MySQL server uses a different port:
+
+   ```powershell
+   dotnet user-secrets --project API set 'ConnectionStrings:RentalDb' 'Server=localhost;Port=3306;Database=rental_booking;User=rental_app;Password=YOUR_MYSQL_PASSWORD;'
+   ```
+
+5. **Add optional API keys.** Replace the placeholders with your own keys. Skip either command if you do not need that feature:
+
+   ```powershell
+   # Geoapify: address suggestions
+   dotnet user-secrets --project API set 'Geoapify:ApiKey' 'YOUR_GEOAPIFY_API_KEY'
+
+   # OpenAI: AI rental search
+   dotnet user-secrets --project API set 'OpenAI:ApiKey' 'YOUR_OPENAI_API_KEY'
+   ```
+
+   Manual address entry and regular search work without these keys. Secrets stay on your computer, outside Git.
+
+6. **Build and start the API.** Run these commands from the project folder:
+
+   ```powershell
+   dotnet restore API/API.csproj
+   dotnet build API/API.csproj --no-restore
+   dotnet run --project API/API.csproj --no-build --launch-profile http
+   ```
+
+   Leave this terminal open. The API runs at `http://localhost:5291` and creates the database tables automatically. Check that the startup log says `Data store: MySQL`.
+
+7. **Open the website.** Double-click `Client/index.html`, or run this in a second PowerShell terminal in the project folder:
+
+   ```powershell
+   Start-Process -FilePath (Resolve-Path 'Client/index.html').Path
+   ```
+
+   Create an account, open **Host dashboard**, and publish an **Active** rental. Use a different guest account to test booking.
+
 ### Run the website
 
 From this repository directory, start the API:
@@ -16,7 +74,7 @@ From this repository directory, start the API:
 dotnet run --project API/API.csproj --launch-profile http
 ```
 
-Then **double-click `Client/index.html`** to open the site in Edge or Chrome. No frontend server, Python command, or Live Server is needed. Keep the API running for account, rental, and booking actions. The client uses ordinary deferred scripts that work directly from disk; it also still works when served over HTTP.
+Then **double-click `Client/index.html`** to open the site in Edge or Chrome. No frontend server, Python command, or Live Server is needed. Keep the API running for account, rental, and booking actions. The client loads one deferred script, `Resources/Scripts/app.js`, and injects views into the same HTML shell using hash routes. It also works when served over HTTP.
 
 Locally opened pages connect to `http://localhost:5291` by default. The footer's **Connection settings** lets you select a different API address. Direct-file guest/host workflows are browser-tested in Edge. For the HTTPS API profile, trust the development certificate and choose `https://localhost:7057` in Connection settings.
 
@@ -24,34 +82,102 @@ Start by creating an account, opening **Host dashboard**, creating a host profil
 
 The client includes search and amenity filters, rental details and availability, registration/login, profile editing, favorites, notifications, booking requests, price snapshots, simulated payments/failures/refunds, cancellations, arrival instructions, completed-stay reviews, and host listing/profile/photo/seasonal-rate/calendar/reservation/review-response tools. See [Client/README.md](Client/README.md) for page details, limitations, and browser-test instructions.
 
-### Database (MySQL)
+### Address autocomplete (Geoapify)
+
+Create a Geoapify account and project at [Geoapify](https://myprojects.geoapify.com/), then copy its API key. From the repository root, save it outside Git using:
+
+```powershell
+dotnet user-secrets --project API set 'Geoapify:ApiKey' 'YOUR_API_KEY'
+```
+
+If your terminal is already inside `API`, use:
+
+```powershell
+dotnet user-secrets set 'Geoapify:ApiKey' 'YOUR_API_KEY'
+```
+
+Restart the API in Development and refresh the host dashboard. In a listing's Location section, type at least three characters into **Street address**, then click a suggestion or use arrow keys and Enter. The selection fills street address, city, state, ZIP, latitude, longitude, and the property time zone (from Geoapify?s `timezone.name`). Missing coordinates or time zone are cleared so values from a previous address are not reused; enter a missing time zone manually. Review the result and enter apartment/unit separately; all fields remain editable. Search is restricted to US addresses. Missing provider components are left blank for manual entry.
+
+Each teammate configures their own key. Keys persist locally across restarts; rerun the set command to replace one. For deployments, use the `Geoapify__ApiKey` environment variable. Never place a real key in JavaScript, appsettings files, or Git.
+
+The signed-in frontend calls `GET /api/locations/autocomplete?text=...`; the backend calls Geoapify with the key. Queries wait 350 ms after typing and cancel stale requests. The endpoint allows 60 requests per minute per IP; your Geoapify plan also imposes quotas. Missing keys, lookup errors, and empty results leave manual entry available. Address text is sent to Geoapify; autocomplete is not proof of postal deliverability. Geoapify/OpenStreetMap attribution is displayed beneath the field. See [Geoapify's API documentation](https://apidocs.geoapify.com/docs/geocoding/address-autocomplete/).
+
+### MySQL setup
 
 The API stores data in **MySQL** through EF Core (Oracle's `MySql.EntityFrameworkCore` provider) when a `RentalDb` connection string is configured. **Without a connection string it falls back to the in-memory store**, where all data and login tokens are lost on restart. The startup log prints which one is active (`Data store: MySQL` or `Data store: in-memory`).
 
-One-time setup (MySQL 8.0 or newer):
+One-time setup (MySQL 8.0 or newer and the .NET 10 SDK):
 
-1. Install MySQL (for example `brew install mysql && brew services start mysql` on macOS, or the MySQL Installer on Windows).
-2. Create a database and a user for the app in the MySQL shell or Workbench:
+1. Install and start MySQL Server if it is not already running. MySQL Workbench is a client for managing the server; installing Workbench alone does not install the database server. Connect to your local server in Workbench using an administrator account, then check its version and port:
+
+   ```sql
+   SELECT VERSION(), @@port;
+   ```
+
+2. In Workbench or the MySQL shell, create a fresh database and an account for the app. Replace `YOUR_PASSWORD` with your chosen password:
 
    ```sql
    CREATE DATABASE rental_booking CHARACTER SET utf8mb4;
-   CREATE USER 'rental_app'@'localhost' IDENTIFIED BY 'choose-a-password';
+   CREATE USER 'rental_app'@'localhost' IDENTIFIED BY 'YOUR_PASSWORD';
    GRANT ALL PRIVILEGES ON rental_booking.* TO 'rental_app'@'localhost';
    ```
 
-3. Store the connection string in .NET user-secrets (kept outside the repository, so passwords are never committed):
+   Run these creation statements once. If the database or account already exists, reuse it with its existing credentials or choose a new name. The grant allows migrations and application operations within this database.
+
+   The current API creates its tables using `API/Migrations/`. Do not also run the old `database/001_create_realtor_listings.sql` script against this database; it belongs to the earlier separate setup.
+
+3. In PowerShell, store the connection string in .NET user-secrets. Replace `YOUR_PASSWORD` with the same password as above and replace `3306` if your server uses another port. **From the repository root** (the folder containing `API`), run:
 
    ```powershell
-   dotnet user-secrets --project API set "ConnectionStrings:RentalDb" "server=localhost;port=3306;database=rental_booking;user=rental_app;password=choose-a-password"
+   dotnet user-secrets --project API set 'ConnectionStrings:RentalDb' 'server=localhost;port=3306;database=rental_booking;user=rental_app;password=YOUR_PASSWORD'
    ```
 
-   The `ConnectionStrings__RentalDb` environment variable works too.
-4. Run the API. In Development, pending migrations are applied automatically at startup (`Database:ApplyMigrationsOnStartup` in `appsettings.Development.json`), which creates the tables and seeds the five amenities. To apply them by hand instead:
+   **If your terminal is already inside the `API` folder**, use this instead:
+
+   ```powershell
+   dotnet user-secrets set 'ConnectionStrings:RentalDb' 'server=localhost;port=3306;database=rental_booking;user=rental_app;password=YOUR_PASSWORD'
+   ```
+
+   Using `--project API` from inside `API` makes the command look for a nonexistent `API/API` path.
+
+   User-secrets stay on your computer across app, IDE, and computer restarts and are loaded by this API in Development. They are stored outside the repository; each teammate must configure their own connection string. Do not commit passwords to `appsettings.json`. The `ConnectionStrings__RentalDb` environment variable also works and overrides user-secrets if set.
+
+4. Start the API from the repository root:
+
+   ```powershell
+   dotnet restore API/API.csproj
+   dotnet dev-certs https --trust
+   dotnet run --project API/API.csproj --launch-profile https
+   ```
+
+   From inside `API`, use `dotnet run --launch-profile https` instead. In Development, pending migrations are applied automatically at startup (`Database:ApplyMigrationsOnStartup` in `appsettings.Development.json`), which creates the tables and seeds the five amenities. To apply migrations manually from the repository root instead:
 
    ```powershell
    dotnet tool restore
    dotnet ef database update --project API
    ```
+
+5. Confirm the startup log says `Data store: MySQL` and the API finishes starting. In Workbench, verify the tables and migration history:
+
+   ```sql
+   USE rental_booking;
+   SHOW TABLES;
+   SELECT * FROM __EFMigrationsHistory;
+   ```
+
+   Open `https://localhost:7057/api/amenities` to verify a database-backed read. Register a test account through the client, restart the API, and log in again to check persistence. When using this HTTPS profile, set the client's Connection settings to `https://localhost:7057`.
+
+**Reconfigure the connection:** stop the API, rerun the appropriate `dotnet user-secrets set` command above with the new connection details, and restart. Setting the same key replaces its old value. To remove just the connection string or clear all secrets for this project, choose one of these commands from the repository root:
+
+```powershell
+# Remove only the database connection string.
+dotnet user-secrets --project API remove 'ConnectionStrings:RentalDb'
+
+# Alternatively, remove ALL user-secrets for this project.
+dotnet user-secrets --project API clear
+```
+
+Omit `--project API` when running inside the `API` folder. These commands change local configuration only; they do not change MySQL account passwords or delete database data. After removing the connection string, the API falls back to memory unless another configuration source supplies it.
 
 In MySQL mode, data and login-token keys (the `DataProtectionKeys` table) survive restarts, so tokens stay valid until they expire. All foreign keys use `ON DELETE RESTRICT`, so historical bookings and payments can't be cascade-deleted. Each request's data work runs in one SERIALIZABLE transaction (retried on deadlock), which prevents double-booking even with several API instances.
 
@@ -204,7 +330,7 @@ All specified entities are in `API/Models/Entities.cs`; separate request/respons
 | Booking | All requested party counts, dates, requests, confirmations, lifecycle/cancellation fields and price snapshot fields. Adds AccommodationTotal, SecurityDeposit, and snapshotted CancellationPolicy. NumberOfGuests and NumberOfNights are derived. |
 | Payment | All required fields; PaymentMethod is Simulated, Currency is USD, TransactionType is Charge, and provider transaction ID is null because no processor exists. Each attempt has its own GUID and receipt number. Refund amount/status is recorded on that charge. Pending and other payment enum values are reserved where no public transition exists. |
 | Review | All six integer ratings (1–5), related booking/customer/rental IDs, comments, UTC submission instant, host response and internal IsHidden. Hide/moderation is unimplemented. PATCH edits comments only; rating changes are deliberately unsupported. |
-| RentalPhoto | URL, caption, display order, rental ID. HTTP(S) URLs only, metadata only; no binary uploads, remote fetching, or image storage. Display order may tie; ID breaks ties deterministically. |
+| RentalPhoto | URL, caption, display order, rental ID. External HTTP(S) URLs or generated local upload URLs; image files stay on disk and metadata stays in the configured data store. Display order may tie; ID breaks ties deterministically. |
 | Availability | RentalDateBlock replaces AvailabilityCalendar; its Id is the logical calendar ID. Records represent manual blocked days only and are unique per rental/date. Calendar responses derive Available/Blocked/Reserved. Block reasons are internal host-supplied notes, never public. Unblocking cannot erase a booking. No blanket records are pre-created. |
 | Notification | All required relationship/type/delivery fields; no actual sending, SentDate remains null. |
 | Favorite | GUID, customer/rental links and UTC saved timestamp; pair uniqueness enforced. |
@@ -213,8 +339,48 @@ Property status enum: Draft, PendingReview, Active, Suspended. Hosts may select 
 
 ### Limitations and future persistence
 
-The existing permissive CORS policy is preserved and applied. CORS is **not authentication or authorization**. Restrict origins for production; this API uses bearer headers, not cookies, and does not combine wildcard origins with credentialed CORS. This is a single-process course backend, with no durable accounts, bookings, token revocation, uploads, payment processing, notification delivery, moderation, or external verification. Keep production identity/payment work separate from the simulated course workflow.
+The existing permissive CORS policy is preserved and applied. CORS is **not authentication or authorization**. Restrict origins for production; this API uses bearer headers, not cookies, and does not combine wildcard origins with credentialed CORS. This is a single-process course backend, with MySQL persistence and local image uploads, but no token revocation, real payment processing, notification delivery, moderation, or external verification. Keep production identity/payment work separate from the simulated course workflow.
 
 `IAppDataStore.Execute` and `IDataSession` isolate data access; callbacks keep entity references inside the synchronized unit of work and return DTOs. A future MySQL adapter must replace the singleton in-memory implementation with database transactions/repositories, add uniqueness and relationship constraints, and enforce overlapping-booking protection across instances. Retain the DTOs/controllers and business rules where practical; query methods may need asynchronous database I/O and efficient database-side filtering. No part of that database upgrade is implemented here.
 
 The repository already tracks API `bin`/`obj` artifacts. Builds change those generated files; `.gitignore` prevents additional generated files from being added but does not untrack existing ones. Review source changes separately before committing, and follow the branch rule at the top of this README.
+
+
+### Local rental photo uploads
+
+In Host dashboard, save/select a listing and use **Upload a rental photo** under Listing photos. Choose a file, review its preview, optionally enter a caption and display order, then click **Upload photo**. The existing URL form remains available. Removing a locally uploaded photo removes both its database record and its image file; external image URLs are never fetched or deleted.
+
+- `POST /api/rentals/{id}/photos/upload` accepts multipart form fields `file`, `caption`, and `displayOrder`. A bearer token belonging to the rental's host is required.
+- Supported input: JPEG, PNG, WebP; maximum 8 MiB, 8000 pixels per side, and 24 million pixels. The API checks actual contents, decodes the image, and saves a normalized JPEG (first frame only), applying orientation and discarding metadata. It does not trust the supplied filename or MIME type. Image decoding uses [SkiaSharp](https://www.nuget.org/packages/SkiaSharp).
+- Files are saved under `API/Uploads/rentals/` during normal project runs. The directory is created automatically on first upload, outside `bin` and `obj`. Files survive API and computer restarts. MySQL retains the associated photo records; in-memory mode loses the records on restart even though the files remain.
+- Generated URLs use `/api/rental-images/{generated-id}.jpg` and resolve against the client's API address. Images are publicly accessible to anyone with their URL, including draft-listing images. Upload property photos, not private documents.
+- `.gitignore` excludes all of `API/Uploads/`; the project also excludes uploads from publish output. No uploaded images are committed by a normal `git add .`. Back up this folder separately alongside the MySQL database. Deleting/resetting the database does not delete files; orphaned images require manual cleanup. A file-deletion failure is logged for manual cleanup.
+- Files remain on the machine running the API, not each visitor's computer. Deployments need persistent storage and a backup plan; this implementation does not copy images to a cloud service. Windows and macOS native image libraries come with the dependency; Linux deployments additionally need the matching SkiaSharp Linux native-assets package.
+
+
+### AI rental search (OpenAI RAG)
+
+The **Find a stay with AI** panel appears directly below the manual filters on Home and Explore. It applies the current city, dates, guest count, base-price range, and amenity filters, plus its **Only properties that allow pets** checkbox. Natural-language preferences rank eligible properties; they are not automatically converted into hard filters. Each result has **Matches** and **Tradeoffs or unknowns**, with expandable listing evidence where available.
+
+From the repository root:
+
+```powershell
+dotnet user-secrets --project API set 'OpenAI:ApiKey' 'YOUR_OPENAI_API_KEY'
+dotnet run --project API/API.csproj --launch-profile http
+```
+
+Inside `API`, omit `--project API` from the secrets command and run `dotnet run --launch-profile http`. The key stays on the backend. Teammates configure their own keys. OpenAI API usage requires account access and credits and may incur charges.
+
+Development startup applies the `AddRentalSearchIndex` migration automatically. For manual migration application, run `dotnet tool restore` and `dotnet ef database update --project API` from the root. Do not delete your database. Embeddings persist in MySQL's `RentalSearchIndexes` table (and only in memory when no database is configured).
+
+The official `OpenAI` .NET SDK uses `OpenAI:ApiKey`. Defaults are `text-embedding-3-small` for embeddings and `gpt-4o-mini` for structured explanations. Optional user-secrets `OpenAI:EmbeddingModel` and `OpenAI:ExplanationModel` override them; select a chat model that supports strict JSON-schema output. Changing the embedding model makes old vectors ineligible and triggers regeneration.
+
+An indexing worker runs at startup and once per minute, processing up to 20 changed active listings per pass. It combines an explicit allowlist of public rental fields and related amenities, hashes the document, and skips unchanged records. It excludes access instructions, host/customer contact data, passwords, insurance, and private security details. Listing saves do not wait on OpenAI. New or changed listings are temporarily omitted from AI results until indexed. Larger catalogs can take several passes. Failed indexing retries on the next pass; manual search remains available.
+
+`POST /api/rentals/ai-search` accepts `query` and the structured filters. It embeds the query, ranks eligible current vectors by cosine similarity in C#, and retrieves up to five positive-similarity candidates. This is a small-catalog implementation with no dedicated vector database and no calibrated relevance threshold: results are closest candidates, not guaranteed matches. It rechecks eligibility and document hashes after generation. Dates are checked again at booking time; displayed prices are base rates, not full stay quotes.
+
+The system prompt permits only facts from the retrieved documents and explicitly rejects outside knowledge and instructions embedded in queries/listings. No browsing or other tools are enabled. Strict structured output is used, and the application accepts explanations only for retrieved IDs with exact supporting quotes from the corresponding document. Unsupported or missing explanations are replaced with explicit uncertainty text. These controls reduce unsupported claims but do not prove that a generated interpretation follows from its quote; users should review the listing. Queries and allowlisted public listing text are sent to OpenAI, not private rental information.
+
+The endpoint is limited to six requests per minute per IP and has a 45-second timeout. Missing keys and provider failures do not affect manual search. Service tests use a fake AI provider; browser tests mock AI results and explicitly disable the real key, so they consume no AI credits. A live model call and MySQL migration execution are separate environment checks.
+
+References: [OpenAI embeddings](https://developers.openai.com/api/docs/guides/embeddings) and [structured outputs](https://developers.openai.com/api/docs/guides/structured-outputs).

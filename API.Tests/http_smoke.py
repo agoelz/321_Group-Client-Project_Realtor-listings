@@ -58,7 +58,7 @@ def start():
     # these tests assert that data is lost on restart.
     environment["ConnectionStrings__RentalDb"] = ""
     process = subprocess.Popen(
-        ["dotnet", str(ROOT / "API/bin/Debug/net10.0/API.dll"), "--urls", BASE],
+        ["dotnet", str(ROOT / "API/bin/Debug/net10.0/API.dll"), "--urls", BASE, "--OpenAI:ApiKey="],
         cwd=ROOT / "API", env=environment, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
         creationflags=subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0,
     )
