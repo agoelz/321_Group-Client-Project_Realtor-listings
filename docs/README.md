@@ -1,5 +1,7 @@
 # 321_Group-Client-Project_Realtor-listings
 
+For current copy-and-paste setup commands, API key placeholders, and the MySQL connection string, use the [repository setup instructions](../README.md#setup-instructions-copy-and-paste).
+
 All project guides live in this folder. Commands below run from the repository root unless otherwise stated.
 
 For a guided reading order, request traces, and explanations of the C#/JavaScript syntax, see [CODE_WALKTHROUGH.md](CODE_WALKTHROUGH.md). The source files also contain comments explaining their methods and major blocks.

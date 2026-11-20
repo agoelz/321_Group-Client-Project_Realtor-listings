@@ -1,7 +1,7 @@
 import { chromium, expect } from '@playwright/test';
 import { createServer } from 'node:http';
 import { createServer as netServer } from 'node:net';
-import { readFile, mkdir } from 'node:fs/promises';
+import { readFile, mkdir, readdir } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import { dirname, resolve, extname, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -9,6 +9,8 @@ import { spawn } from 'node:child_process';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const client = resolve(root, 'Client');
+expect((await readdir(client)).filter(name => name.endsWith('.html'))).toEqual(['index.html']);
+expect((await readdir(resolve(client, 'Resources/Scripts'))).filter(name => name.endsWith('.js'))).toEqual(['app.js']);
 const artifacts = resolve(root, 'Client.Tests/artifacts');
 await mkdir(artifacts, { recursive: true });
 const staticServer = createServer(async (request, response) => {
@@ -53,17 +55,17 @@ try {
         p.on('dialog', dialog => dialog.accept());
         return p;
     }
-    async function register(page, email, next = 'stays.html') {
-        await page.goto(`${base}/account.html?next=${next}`);
+    async function register(page, email, next = '#/stays') {
+        await page.goto(`${base}/index.html#/account?next=${encodeURIComponent(next)}`);
         const form = page.locator('#register-form');
         await form.getByLabel('First name').fill('Test'); await form.getByLabel('Last name').fill('Traveler');
         await form.getByLabel('Email', { exact: true }).fill(email); await form.getByLabel('Choose a password').fill('Browser-test-password-123!');
         await form.getByRole('button', { name: 'Create account' }).click();
-        await page.waitForURL(`**/${next}`);
+        await page.waitForURL(`**/index.html${next}`);
     }
     const host = await context();
     await host.route('**/api/locations/autocomplete?**', route => route.fulfill({ json: [{ label: '123 Example Street, Tuscaloosa, AL 35401', streetAddress: '123 Example Street', city: 'Tuscaloosa', state: 'AL', zipCode: '35401', latitude: 33.2098, longitude: -87.5692, propertyTimeZone: 'America/Chicago' }] }));
-    await register(host, 'host@browser.test', 'owner.html');
+    await register(host, 'host@browser.test', '#/owner');
     await host.getByRole('button', { name: 'Create host profile' }).click();
     const rentalForm = host.locator('#rental-form');
     await rentalForm.locator('summary').filter({ hasText: /^Location$/ }).click();
@@ -152,6 +154,9 @@ try {
     expect(existsSync(diskPath)).toBeTruthy();
     await host.reload();
     await expect(host.locator('#media-tools .gallery img')).toHaveCount(1);
+    await host.locator('#media-tools .gallery img').scrollIntoViewIfNeeded();
+    // Wait for the image response to release its file handle before testing deletion on Windows.
+    await expect.poll(() => host.locator('#media-tools .gallery img').evaluate(img => img.complete && img.naturalWidth > 0)).toBeTruthy();
     await host.getByRole('button', { name: 'Remove photo', exact: true }).click();
     await expect(host.locator('[data-delete-photo]')).toHaveCount(0);
     expect(existsSync(diskPath)).toBeFalsy();
@@ -222,6 +227,9 @@ try {
     await expect(guest.getByText('No stays found just yet.')).toBeVisible();
     await guest.locator('#search-form').getByLabel('Where to?').fill('Tuscaloosa');
     await guest.getByRole('button', { name: 'Find a rental' }).click();
+    await expect(guest).toHaveURL(/#\/search\?city=Tuscaloosa/);
+    await guest.reload();
+    await expect(guest.locator('#search-form').getByLabel('Where to?')).toHaveValue('Tuscaloosa');
     await guest.getByRole('link', { name: 'Explore this stay' }).click();
     await guest.getByRole('button', { name: 'Save to favorites' }).click();
     await expect(guest.locator('#page-feedback')).toContainText('Saved to your favorites');
@@ -253,7 +261,7 @@ try {
     await expect(guest.locator('#availability')).toContainText('currently available');
     await reservation.getByLabel('I agree').check();
     await reservation.getByRole('button', { name: 'Reserve this stay' }).click();
-    await guest.waitForURL('**/stays.html?booking=**');
+    await guest.waitForURL('**/index.html#/stays?booking=**');
     await expect(guest.locator('.booking-record .total')).toContainText('$242.66');
     await guest.getByRole('button', { name: 'Make simulated payment' }).click();
     await expect(guest.getByText('Net simulated payments: $242.66')).toBeVisible();
@@ -283,7 +291,7 @@ try {
     await host.locator('#rental-form').getByLabel('Listing title').fill('<img src=x onerror=alert(1)>');
     await host.getByRole('button', { name: 'Save changes', exact: true }).click();
     await expect(host.locator('#page-feedback')).toContainText('Listing saved');
-    await guest.goto(`${base}/results.html`);
+    await guest.goto(`${base}/index.html#/search`);
     await expect(guest.locator('.property-details h3')).toHaveText('<img src=x onerror=alert(1)>');
     await expect(guest.locator('.property-details h3 img')).toHaveCount(0);
     pass('Untrusted rental content renders as text, not HTML');
@@ -292,9 +300,23 @@ try {
     await expect(host.locator('#page-feedback')).toContainText('Listing saved');
     await guest.goto(`${base}/index.html`);
     await expect(guest.locator('.property-card')).toHaveCount(1);
+    await guest.evaluate(() => window.navigationMarker = 'same-document');
+    await guest.getByRole('link', { name: 'Explore', exact: true }).click();
+    await expect(guest.locator('body')).toHaveAttribute('data-page', 'search');
+    await guest.goBack();
+    await expect(guest.locator('.hero')).toBeVisible();
+    await guest.goForward();
+    await expect(guest.locator('body')).toHaveAttribute('data-page', 'search');
+    await guest.getByRole('link', { name: 'T-Town Rentals', exact: true }).first().click();
+    await expect(guest.locator('.hero')).toBeVisible();
+    await guest.getByRole('link', { name: 'Find your place' }).click();
+    expect(await guest.evaluate(() => location.hash)).toBe('#/');
+    expect(await guest.evaluate(() => window.navigationMarker)).toBe('same-document');
+    await expect(guest.locator('#app')).toBeFocused();
+    pass('Navigation, back/forward, and hero links stay in the same document');
     await guest.screenshot({ path: resolve(artifacts, 'home-desktop.png'), fullPage: true });
     await guest.setViewportSize({ width: 390, height: 844 });
-    for (const path of ['index.html', 'results.html', 'account.html', 'stays.html']) {
+    for (const path of ['index.html', 'index.html#/search', 'index.html#/account', 'index.html#/stays']) {
         await guest.goto(`${base}/${path}`);
         await expect(guest.locator('#app')).not.toHaveText('Loading…');
         expect(await guest.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBeTruthy();
@@ -309,8 +331,53 @@ try {
     await host.setViewportSize({ width: 390, height: 844 });
     expect(await host.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBeTruthy();
     pass('Desktop/mobile pages fit the viewport; screenshots saved');
+  // Hold a search response until after navigation: it must not replace the account view.
+  let searchStarted = false;
+  let releaseSearch;
+  let finishSearch;
+  const searchGate = new Promise(resolve => releaseSearch = resolve);
+  const searchFinished = new Promise(resolve => finishSearch = resolve);
+  const searchPattern = /\/api\/rentals\?/;
+  await guest.route(searchPattern, async route => {
+    const response = await route.fetch();
+    searchStarted = true;
+    await searchGate;
+    try {
+      await route.fulfill({ response });
+    } finally {
+      finishSearch();
+    }
+  });
+  await guest.getByRole('link', { name: 'Explore', exact: true }).click();
+  await expect.poll(() => searchStarted).toBe(true);
+  await guest.getByRole('link', { name: 'My account', exact: true }).click();
+  await expect(guest.locator('#profile-form')).toBeVisible();
+  releaseSearch();
+  await searchFinished;
+  await guest.unroute(searchPattern);
+  await expect(guest.locator('#profile-form')).toBeVisible();
+  await expect(guest.locator('#results')).toHaveCount(0);
+  pass('Leaving a page cancels its pending requests and prevents stale rendering');
+
+  // Unknown routes and signed-out return links stay within the same HTML document.
+  await guest.evaluate(() => location.hash = '#/missing-page');
+  await expect(guest.getByRole('heading', { name: 'Page not found.' })).toBeVisible();
+  await guest.getByRole('link', { name: 'Go home', exact: true }).click();
+  await expect(guest.locator('.hero')).toBeVisible();
+  await guest.getByRole('button', { name: 'Sign out', exact: true }).click();
+  await guest.getByRole('link', { name: 'My stays', exact: true }).click();
+  await guest.getByRole('link', { name: 'Sign in to continue', exact: true }).click();
+  await expect(guest.locator('#login-form')).toBeVisible();
+  const login = guest.locator('#login-form');
+  await login.getByLabel('Email', { exact: true }).fill('guest@browser.test');
+  await login.getByLabel('Password', { exact: true }).fill('Browser-test-password-123!');
+  await login.getByRole('button', { name: 'Sign in', exact: true }).click();
+  await guest.waitForURL('**/index.html#/stays');
+  await expect(guest.locator('.booking-record')).toBeVisible();
+  pass('Unknown routes recover and sign-in returns to the requested private view');
+
     await guest.evaluate(() => { sessionStorage.setItem('ttown.session', JSON.stringify({ token: 'invalid', expires: Date.now() + 60000, base: localStorage.getItem('ttown.api') })); });
-    await guest.goto(`${base}/stays.html`);
+    await guest.reload();
     await expect(guest.getByRole('heading', { name: 'Your session has ended.' })).toBeVisible();
     pass('Invalidated session clears the private screen and offers sign-in');
     expect(errors).toEqual([]);

@@ -8,6 +8,64 @@ MAKE BRANCH FOLDERS BEFORE COMMITING THE CHANGE
 
 The `API` project is a controller-based ASP.NET Core 10 backend. The `Client` folder contains a connected, responsive HTML/CSS/JavaScript frontend using the existing T-Town Rentals design.
 
+### Setup instructions (copy and paste)
+
+1. **Install the required software.** Install the .NET 10 SDK and MySQL Server 8.0 or newer. Start MySQL, then open PowerShell in the project folder containing `API` and `Client`. Replace every `YOUR_...` placeholder before running a command.
+
+2. **Sign in to MySQL.** Run this in PowerShell and enter your MySQL root password when prompted:
+
+   ```powershell
+   mysql --host=localhost --port=3306 --user=root --password
+   ```
+
+   If `mysql` is not recognized, connect as root in MySQL Workbench instead.
+
+3. **Create the database and app user.** Run this SQL once in the MySQL prompt or a Workbench query tab. Replace `YOUR_MYSQL_PASSWORD` with a password for the new app user:
+
+   ```sql
+   CREATE DATABASE rental_booking CHARACTER SET utf8mb4;
+   CREATE USER 'rental_app'@'localhost' IDENTIFIED BY 'YOUR_MYSQL_PASSWORD';
+   GRANT ALL PRIVILEGES ON rental_booking.* TO 'rental_app'@'localhost';
+   ```
+
+   If you already created this database and user, reuse them. Type `exit` to leave the MySQL prompt and return to PowerShell.
+
+4. **Save the database connection.** Run this in PowerShell using the same app-user password from step 3. Change `3306` if your MySQL server uses a different port:
+
+   ```powershell
+   dotnet user-secrets --project API set 'ConnectionStrings:RentalDb' 'Server=localhost;Port=3306;Database=rental_booking;User=rental_app;Password=YOUR_MYSQL_PASSWORD;'
+   ```
+
+5. **Add optional API keys.** Replace the placeholders with your own keys. Skip either command if you do not need that feature:
+
+   ```powershell
+   # Geoapify: address suggestions
+   dotnet user-secrets --project API set 'Geoapify:ApiKey' 'YOUR_GEOAPIFY_API_KEY'
+
+   # OpenAI: AI rental search
+   dotnet user-secrets --project API set 'OpenAI:ApiKey' 'YOUR_OPENAI_API_KEY'
+   ```
+
+   Manual address entry and regular search work without these keys. Secrets stay on your computer, outside Git.
+
+6. **Build and start the API.** Run these commands from the project folder:
+
+   ```powershell
+   dotnet restore API/API.csproj
+   dotnet build API/API.csproj --no-restore
+   dotnet run --project API/API.csproj --no-build --launch-profile http
+   ```
+
+   Leave this terminal open. The API runs at `http://localhost:5291` and creates the database tables automatically. Check that the startup log says `Data store: MySQL`.
+
+7. **Open the website.** Double-click `Client/index.html`, or run this in a second PowerShell terminal in the project folder:
+
+   ```powershell
+   Start-Process -FilePath (Resolve-Path 'Client/index.html').Path
+   ```
+
+   Create an account, open **Host dashboard**, and publish an **Active** rental. Use a different guest account to test booking.
+
 ### Run the website
 
 From this repository directory, start the API:
@@ -16,7 +74,7 @@ From this repository directory, start the API:
 dotnet run --project API/API.csproj --launch-profile http
 ```
 
-Then **double-click `Client/index.html`** to open the site in Edge or Chrome. No frontend server, Python command, or Live Server is needed. Keep the API running for account, rental, and booking actions. The client uses ordinary deferred scripts that work directly from disk; it also still works when served over HTTP.
+Then **double-click `Client/index.html`** to open the site in Edge or Chrome. No frontend server, Python command, or Live Server is needed. Keep the API running for account, rental, and booking actions. The client loads one deferred script, `Resources/Scripts/app.js`, and injects views into the same HTML shell using hash routes. It also works when served over HTTP.
 
 Locally opened pages connect to `http://localhost:5291` by default. The footer's **Connection settings** lets you select a different API address. Direct-file guest/host workflows are browser-tested in Edge. For the HTTPS API profile, trust the development certificate and choose `https://localhost:7057` in Connection settings.
 
