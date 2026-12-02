@@ -135,6 +135,26 @@ await aiSearch.Refresh(default);
 Check(aiProvider.Inputs.Count == 1 && aiProvider.Inputs[0].Contains("Washer") && !aiProvider.Inputs[0].Contains("SECRET"), "AI document joins amenities and excludes private data and drafts");
 await aiSearch.Refresh(default);
 Check(aiProvider.Inputs.Count == 1, "unchanged AI index reuses stored embeddings");
+aiProvider.RentalIntent = false;
+foreach (var maxPrice in new decimal?[] { null, 0 })
+{
+    try
+    {
+        await aiSearch.Search(new() { Query = "Write a pancake recipe", MaxPrice = maxPrice }, default);
+        Check(false, "unrelated queries must be rejected");
+    }
+    catch (ApiException ex) { Check(ex.StatusCode == 422 && ex.Message.Contains("I only have information about rental listings"), "unrelated query gets helpful response regardless of matching filters"); }
+}
+Check(aiProvider.Inputs.Count == 1 && aiProvider.ExplainCalls == 0, "unrelated queries skip embeddings and explanations");
+aiProvider.RentalIntent = true;
+aiProvider.FailIntent = true;
+try
+{
+    await aiSearch.Search(new() { Query = "quiet" }, default);
+    Check(false, "intent failure must not return arbitrary listings");
+}
+catch (ApiException ex) { Check(ex.StatusCode == 503, "intent failure reports temporary unavailability"); }
+aiProvider.FailIntent = false;
 var aiResult = await aiSearch.Search(new() { Query = "quiet laundry", MaxPrice = 150 }, default);
 Check(aiResult.Items.Length == 1 && aiResult.Items[0].Matches[0].Evidence == "Washer", "AI retrieval returns evidence-backed listing matches");
 Check(aiResult.Items[0].Caveats.All(c => !c.Text.Contains("invented")), "AI rejects unsupported evidence and supplies uncertainty fallback");
@@ -168,10 +188,19 @@ sealed class TestAiProvider : IRentalAiProvider
     public string EmbeddingModel => "test-embedding";
     public List<string> Inputs { get; } = [];
     public bool FailExplain { get; set; }
+    public bool RentalIntent { get; set; } = true;
+    public bool FailIntent { get; set; }
+    public int ExplainCalls { get; private set; }
+    public Task<bool> IsRentalSearch(string query, CancellationToken ct)
+    {
+        if (FailIntent) throw new InvalidOperationException("Test intent failure");
+        return Task.FromResult(RentalIntent);
+    }
     public Task<float[]> Embed(string text, CancellationToken ct) { Inputs.Add(text); return Task.FromResult<float[]>([1, 0]); }
     public Task<AiExplanation[]> Explain(string query, SearchDocument[] documents, CancellationToken ct)
     {
         if (FailExplain) throw new InvalidOperationException("Test failure");
+        ExplainCalls++;
         return Task.FromResult(documents.Select(d => new AiExplanation(d.RentalId, [new("Laundry is listed.", "Washer")], [new("invented pool", "private infinity pool")])).ToArray());
     }
 }

@@ -200,6 +200,7 @@ try {
         const body = route.request().postDataJSON();
         expect(body.guests).toBe(4); expect(body.maxPrice).toBe(200);
         aiRequests++;
+        if (body.query === 'Write a pancake recipe') return route.fulfill({ status: 422, json: { title: "I only have information about rental listings, so I can't answer that request. Try describing the place you'd like to stay." } });
         if (aiRequests === 2) return route.fulfill({ status: 503, json: { title: 'AI search is temporarily unavailable.' } });
         return route.fulfill({ json: { notice: 'Closest indexed matches, not guaranteed fits.', items: [{ rental: aiRental, matches: [{ text: 'Room for your group.', evidence: 'MaximumGuests: 4' }], caveats: [{ text: '<img src=x onerror=alert(1)> quietness is not established.', evidence: '' }] }] } });
     });
@@ -219,6 +220,10 @@ try {
     await guest.setViewportSize({ width: 1440, height: 1000 });
     await guest.getByRole('button', { name: 'Find AI matches' }).click();
     await expect(guest.locator('#ai-search-form [data-feedback]')).toContainText('temporarily unavailable');
+    await guest.locator('#ai-search-form').getByLabel('What are you looking for?').fill('Write a pancake recipe');
+    await guest.getByRole('button', { name: 'Find AI matches' }).click();
+    await expect(guest.locator('#ai-search-form [data-feedback]')).toContainText("I only have information about rental listings, so I can't answer that request.");
+    await expect(guest.locator('#ai-results article')).toHaveCount(0);
     await guest.locator('#search-form').getByLabel('Guests', { exact: true }).fill('');
     await guest.locator('#search-form').getByLabel('Maximum nightly rate').fill('');
     pass('AI panel applies manual filters, displays grounded matches/caveats safely, and preserves manual search on failure');

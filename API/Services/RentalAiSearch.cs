@@ -109,6 +109,10 @@ public sealed class RentalAiSearch(IAppDataStore store, IRentalAiProvider ai, Ti
         if (q.Start.HasValue) Rules.DateRange(q.Start.Value, q.End!.Value);
         Rules.Require(!q.MinPrice.HasValue || !q.MaxPrice.HasValue || q.MinPrice <= q.MaxPrice, 400, "Minimum price exceeds maximum price.");
         if (!ai.Enabled) throw new ApiException(503, "AI search is not configured. Use the manual filters.");
+        bool isRentalSearch;
+        try { isRentalSearch = await ai.IsRentalSearch(q.Query.Trim(), ct); }
+        catch (Exception) when (!ct.IsCancellationRequested) { throw new ApiException(503, "AI search is temporarily unavailable. Use the manual filters."); }
+        Rules.Require(isRentalSearch, 422, "I only have information about rental listings, so I can't answer that request. Try describing the place you'd like to stay.");
         var candidates = Candidates(q);
         if (candidates.Length == 0) return new([], "No indexed rentals match these filters yet. New or edited listings may take a minute to index; try manual search.");
         float[] query;
