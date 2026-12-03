@@ -9,9 +9,48 @@ namespace API.Controllers;
 
 public sealed record AddressSuggestion(string Label, string StreetAddress, string City, string State, string ZipCode, decimal? Latitude, decimal? Longitude, string? PropertyTimeZone);
 
+public sealed record CitySuggestion(string Label, string City, string State);
+
 [Authorize, Route("api/locations"), EnableRateLimiting("addresses")]
 public sealed class LocationsController(IHttpClientFactory clients, IConfiguration configuration) : ApiControllerBase
 {
+    [AllowAnonymous, HttpGet("cities")]
+    public async Task<ActionResult<IReadOnlyList<CitySuggestion>>> Cities(
+        [FromQuery, Required, StringLength(100, MinimumLength = 3)] string text, CancellationToken ct)
+    {
+        Rules.Require(text.Trim().Length >= 3, 400, "Enter at least three characters for city suggestions.");
+        var key = configuration["Geoapify:ApiKey"];
+        if (string.IsNullOrWhiteSpace(key)) throw new ApiException(503, "City suggestions are not configured. Enter a city manually.");
+        var url = "https://api.geoapify.com/v1/geocode/autocomplete?type=city&format=json&limit=5&filter=countrycode:us&text="
+            + Uri.EscapeDataString(text.Trim()) + "&apiKey=" + Uri.EscapeDataString(key);
+        try
+        {
+            using var response = await clients.CreateClient("Geoapify").GetAsync(url, ct);
+            if (!response.IsSuccessStatusCode) throw new ApiException(503, "City suggestions are temporarily unavailable. Enter a city manually.");
+            using var json = JsonDocument.Parse(await response.Content.ReadAsStringAsync(ct));
+            return ParseCities(json.RootElement);
+        }
+        catch (Exception e) when (e is HttpRequestException or JsonException or KeyNotFoundException or InvalidOperationException
+            || e is OperationCanceledException && !ct.IsCancellationRequested)
+        { throw new ApiException(503, "City suggestions are temporarily unavailable. Enter a city manually."); }
+    }
+
+    internal static List<CitySuggestion> ParseCities(JsonElement root)
+    {
+        var suggestions = new List<CitySuggestion>();
+        foreach (var place in root.GetProperty("results").EnumerateArray())
+        {
+            string Value(string name) => place.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String ? value.GetString()! : "";
+            var city = Value("city");
+            var state = Value("state_code") is { Length: > 0 } code ? code : Value("state");
+            if (string.IsNullOrWhiteSpace(city) || string.IsNullOrWhiteSpace(state)) continue;
+            if (suggestions.Any(s => s.City.Equals(city, StringComparison.OrdinalIgnoreCase) && s.State.Equals(state, StringComparison.OrdinalIgnoreCase))) continue;
+            suggestions.Add(new($"{city}, {state}", city, state));
+            if (suggestions.Count == 5) break;
+        }
+        return suggestions;
+    }
+
     [HttpGet("autocomplete")]
     public async Task<ActionResult<IReadOnlyList<AddressSuggestion>>> Autocomplete(
         [FromQuery, Required, StringLength(300, MinimumLength = 3)] string text, CancellationToken ct)

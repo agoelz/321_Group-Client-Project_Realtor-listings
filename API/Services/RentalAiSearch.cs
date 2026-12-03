@@ -12,6 +12,7 @@ public sealed class AiSearchRequest
 {
     [Required, StringLength(1000, MinimumLength = 3)] public string Query { get; set; } = "";
     [StringLength(100)] public string? City { get; set; }
+    [StringLength(100)] public string? State { get; set; }
     public DateOnly? Start { get; set; }
     public DateOnly? End { get; set; }
     [Range(1, 100)] public int? Guests { get; set; }
@@ -21,7 +22,10 @@ public sealed class AiSearchRequest
     public bool PetsAllowed { get; set; }
 }
 public sealed record AiSearchHit(RentalSummaryResponse Rental, AiClaim[] Matches, AiClaim[] Caveats);
-public sealed record AiSearchResponse(AiSearchHit[] Items, string Notice);
+public sealed record AiFilters(string? City = null, DateOnly? Start = null, DateOnly? End = null,
+    int? Guests = null, decimal? MinPrice = null, decimal? MaxPrice = null, Guid[]? AmenityIds = null, bool PetsAllowed = false, string? State = null);
+public sealed record AiSearchResponse(AiSearchHit[] Items, string Notice, AiFilters AppliedFilters);
+
 
 public sealed class RentalAiSearch(IAppDataStore store, IRentalAiProvider ai, TimeProvider clock)
 {
@@ -83,6 +87,7 @@ public sealed class RentalAiSearch(IAppDataStore store, IRentalAiProvider ai, Ti
     private (SearchDocument Doc, RentalSummaryResponse Rental, string Vector)[] Candidates(AiSearchRequest q) => store.Execute(db =>
         db.All<Rental>().Where(r => r.PropertyStatus == PropertyStatus.Active)
         .Where(r => string.IsNullOrWhiteSpace(q.City) || r.City.Equals(q.City.Trim(), StringComparison.OrdinalIgnoreCase))
+        .Where(r => string.IsNullOrWhiteSpace(q.State) || r.State.Equals(q.State.Trim(), StringComparison.OrdinalIgnoreCase))
         .Where(r => !q.Guests.HasValue || r.MaximumGuests >= q.Guests)
         .Where(r => !q.MinPrice.HasValue || r.NightlyRate >= q.MinPrice)
         .Where(r => !q.MaxPrice.HasValue || r.NightlyRate <= q.MaxPrice)
@@ -103,6 +108,35 @@ public sealed class RentalAiSearch(IAppDataStore store, IRentalAiProvider ai, Ti
     public static AiClaim[] Grounded(AiClaim[]? claims, string document) => (claims ?? [])
         .Where(c => c is not null && !string.IsNullOrWhiteSpace(c.Text) && c.Text.Length <= 300 && !string.IsNullOrWhiteSpace(c.Evidence)
             && c.Evidence.Length <= 300 && document.Contains(c.Evidence, StringComparison.Ordinal)).Take(2).ToArray();
+    public static AiSearchRequest ApplyFilters(AiSearchRequest manual, AiFilters? proposed, AmenityResponse[] amenities)
+    {
+        if (proposed is null) return manual;
+        // Validate tool output independently of the model's schema and before executing it.
+        var proposal = new AiSearchRequest { Query = manual.Query, City = proposed.City, Start = proposed.Start,
+            End = proposed.End, Guests = proposed.Guests, MinPrice = proposed.MinPrice, MaxPrice = proposed.MaxPrice,
+            AmenityIds = proposed.AmenityIds ?? [], PetsAllowed = proposed.PetsAllowed };
+        void Validate(AiSearchRequest value)
+        {
+            if (!Validator.TryValidateObject(value, new ValidationContext(value), null, true)
+                || value.Start.HasValue != value.End.HasValue
+                || (value.Start.HasValue && (value.Start == default(DateOnly) || value.End <= value.Start
+                    || value.End!.Value.DayNumber - value.Start.Value.DayNumber > 365))
+                || (value.MinPrice.HasValue && value.MaxPrice.HasValue && value.MinPrice > value.MaxPrice)
+                || value.AmenityIds.Any(id => !amenities.Any(a => a.AmenityId == id)))
+                throw new InvalidOperationException("Invalid AI search filters.");
+        }
+        Validate(proposal);
+        var effective = new AiSearchRequest { Query = manual.Query,
+            State = manual.State,
+            City = string.IsNullOrWhiteSpace(manual.City) ? proposed.City?.Trim() : manual.City,
+            Start = manual.Start ?? proposed.Start, End = manual.End ?? proposed.End,
+            Guests = manual.Guests ?? proposed.Guests, MinPrice = manual.MinPrice ?? proposed.MinPrice,
+            MaxPrice = manual.MaxPrice ?? proposed.MaxPrice,
+            AmenityIds = manual.AmenityIds.Union(proposed.AmenityIds ?? []).ToArray(),
+            PetsAllowed = manual.PetsAllowed || proposed.PetsAllowed };
+        Validate(effective);
+        return effective;
+    }
     public async Task<AiSearchResponse> Search(AiSearchRequest q, CancellationToken ct)
     {
         Rules.Require(q.Start.HasValue == q.End.HasValue, 400, "Supply both stay dates.");
@@ -113,8 +147,13 @@ public sealed class RentalAiSearch(IAppDataStore store, IRentalAiProvider ai, Ti
         try { isRentalSearch = await ai.IsRentalSearch(q.Query.Trim(), ct); }
         catch (Exception) when (!ct.IsCancellationRequested) { throw new ApiException(503, "AI search is temporarily unavailable. Use the manual filters."); }
         Rules.Require(isRentalSearch, 422, "I only have information about rental listings, so I can't answer that request. Try describing the place you'd like to stay.");
+        var amenities = store.Execute(db => db.All<Amenity>().Select(a => new AmenityResponse(a.Id, a.Name)).ToArray());
+        try { q = ApplyFilters(q, await ai.SelectFilters(q, amenities, ct), amenities); }
+        catch (Exception) when (!ct.IsCancellationRequested)
+        { throw new ApiException(503, "AI could not apply search filters. Please try again or use manual search."); }
+        var applied = new AiFilters(q.City, q.Start, q.End, q.Guests, q.MinPrice, q.MaxPrice, q.AmenityIds, q.PetsAllowed, q.State);
         var candidates = Candidates(q);
-        if (candidates.Length == 0) return new([], "No indexed rentals match these filters yet. New or edited listings may take a minute to index; try manual search.");
+        if (candidates.Length == 0) return new([], "No indexed rentals match these filters yet. New or edited listings may take a minute to index; try manual search.", applied);
         float[] query;
         try { query = await ai.Embed(q.Query.Trim(), ct); }
         catch (Exception) when (!ct.IsCancellationRequested) { throw new ApiException(503, "AI search is temporarily unavailable. Use the manual filters."); }
@@ -134,7 +173,7 @@ public sealed class RentalAiSearch(IAppDataStore store, IRentalAiProvider ai, Ti
             if (caveats.Length == 0) caveats = [new("The listing does not establish every preference in your search. Review its details before booking.", "")];
             return new AiSearchHit(current[x.Doc.RentalId].Rental, good, caveats);
         }).ToArray();
-        return new(hits, "Closest indexed matches, not guaranteed fits. Manual filters are enforced; preferences in your text are used for ranking. Base rates exclude fees. Availability is checked again when booking.");
+        return new(hits, "Closest indexed matches, not guaranteed fits. The displayed filters are enforced; remaining preferences are used for ranking. Base rates exclude fees. Availability is checked again when booking.", applied);
     }
 }
 

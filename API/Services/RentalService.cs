@@ -14,6 +14,7 @@ public sealed class RentalService(IAppDataStore store, TimeProvider clock)
         Rules.Require(!q.MinPrice.HasValue || !q.MaxPrice.HasValue || q.MinPrice <= q.MaxPrice, 400, "Minimum price exceeds maximum price.");
         var rentals = db.All<Rental>().Where(r => r.PropertyStatus == PropertyStatus.Active)
             .Where(r => q.City == null || r.City.Equals(q.City.Trim(), StringComparison.OrdinalIgnoreCase))
+            .Where(r => string.IsNullOrWhiteSpace(q.State) || r.State.Equals(q.State.Trim(), StringComparison.OrdinalIgnoreCase))
             .Where(r => !q.Guests.HasValue || r.MaximumGuests >= q.Guests)
             .Where(r => !q.MinPrice.HasValue || r.NightlyRate >= q.MinPrice)
             .Where(r => !q.MaxPrice.HasValue || r.NightlyRate <= q.MaxPrice)
