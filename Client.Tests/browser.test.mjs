@@ -194,6 +194,22 @@ try {
     pass('Upload endpoint rejects anonymous users, other owners, oversized files, and oversized dimensions');
     await guest.getByRole('link', { name: 'Explore', exact: true }).click();
     await expect(guest.locator('.property-card')).toHaveCount(1);
+    await guest.route('**/api/locations/cities?*', route => route.fulfill({ json: [{ label: 'Tuscaloosa, AL', city: 'Tuscaloosa', state: 'AL' }] }));
+    const whereTo = guest.locator('#search-form').getByLabel('Where to?');
+    await whereTo.fill('tus');
+    await expect(guest.getByRole('option', { name: 'Tuscaloosa, AL' })).toBeVisible();
+    await whereTo.press('ArrowDown');
+    await whereTo.press('Enter');
+    await expect(whereTo).toHaveValue('Tuscaloosa, AL');
+    const cityRequest = guest.waitForRequest(r => r.url().includes('/api/rentals?') && new URL(r.url()).searchParams.get('state') === 'AL', { timeout: 10000 });
+    await guest.getByRole('button', { name: 'Find a rental', exact: true }).click();
+    expect(new URL((await cityRequest).url()).searchParams.get('city')).toBe('Tuscaloosa');
+    await expect(guest.locator('#results .property-card')).toHaveCount(1);
+    await whereTo.fill('Tuscaloosa');
+    const typedRequest = guest.waitForRequest(r => r.url().includes('/api/rentals?') && !new URL(r.url()).searchParams.has('state'), { timeout: 10000 });
+    await guest.getByRole('button', { name: 'Find a rental', exact: true }).click();
+    expect(new URL((await typedRequest).url()).searchParams.get('city')).toBe('Tuscaloosa');
+    pass('City autocomplete supports keyboard selection, submits city/state separately, and clears state on manual edits');
     const aiRental = (await (await guest.request.get(`${apiBase}/api/rentals`)).json()).items[0];
     let aiRequests = 0;
     await guest.route('**/api/rentals/ai-search', async route => {
@@ -202,7 +218,7 @@ try {
         aiRequests++;
         if (body.query === 'Write a pancake recipe') return route.fulfill({ status: 422, json: { title: "I only have information about rental listings, so I can't answer that request. Try describing the place you'd like to stay." } });
         if (aiRequests === 2) return route.fulfill({ status: 503, json: { title: 'AI search is temporarily unavailable.' } });
-        return route.fulfill({ json: { notice: 'Closest indexed matches, not guaranteed fits.', items: [{ rental: aiRental, matches: [{ text: 'Room for your group.', evidence: 'MaximumGuests: 4' }], caveats: [{ text: '<img src=x onerror=alert(1)> quietness is not established.', evidence: '' }] }] } });
+        return route.fulfill({ json: { notice: 'Closest indexed matches, not guaranteed fits.', appliedFilters: { city: 'Tuscaloosa', guests: 4, maxPrice: 200, start: '2035-04-01', end: '2035-04-03', amenityIds: [], petsAllowed: true }, items: [{ rental: aiRental, matches: [{ text: 'Room for your group.', evidence: 'MaximumGuests: 4' }], caveats: [{ text: '<img src=x onerror=alert(1)> quietness is not established.', evidence: '' }] }] } });
     });
     await guest.locator('#search-form').getByLabel('Guests', { exact: true }).fill('4');
     await guest.locator('#search-form summary').click();
@@ -211,6 +227,10 @@ try {
     await guest.getByRole('button', { name: 'Find AI matches' }).click();
     await expect(guest.locator('#ai-results article')).toHaveCount(1);
     await expect(guest.locator('#ai-results')).toContainText('Tradeoffs or unknowns');
+    await expect(guest.locator('#ai-applied-filters')).toContainText('City: Tuscaloosa');
+    await expect(guest.locator('#ai-applied-filters')).toContainText('Maximum nightly rate: $200.00');
+    await expect(guest.locator('#ai-applied-filters')).toContainText('Pets allowed');
+    await expect(guest.locator('#ai-results a')).toHaveAttribute('href', /start=2035-04-01&end=2035-04-03&guests=4/);
     await expect(guest.locator('#ai-results img')).toHaveCount(0);
     expect(await guest.locator('.search-panel').evaluate(el => el.nextElementSibling.classList.contains('ai-search-panel'))).toBeTruthy();
     await guest.screenshot({ path: resolve(artifacts, 'ai-search-desktop.png'), fullPage: true });
