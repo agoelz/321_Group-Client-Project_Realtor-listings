@@ -123,3 +123,7 @@ dialog::backdrop { background: #14253088; }
 .ai-search-panel ul { padding-left: 20px; margin: 10px 0 18px; }
 .ai-search-panel li { margin-bottom: 10px; overflow-wrap: anywhere; }
 .ai-search-panel q { font-size: 12px; white-space: pre-wrap; }
+
+.city-autocomplete-control { position: relative; }
+.city-autocomplete-control input { width: 100%; }
+.city-autocomplete-control .address-suggestions { position: absolute; top: 100%; left: 0; right: 0; z-index: 20; }

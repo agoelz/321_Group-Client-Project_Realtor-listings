@@ -105,6 +105,7 @@ public class PageRequest
 public sealed class RentalSearchRequest : PageRequest
 {
     [StringLength(100)] public string? City { get; set; }
+    [StringLength(100)] public string? State { get; set; }
     [Range(1, 100)] public int? Guests { get; set; }
     [Range(typeof(decimal), "0", "1000000")] public decimal? MinPrice { get; set; }
     [Range(typeof(decimal), "0", "1000000")] public decimal? MaxPrice { get; set; }

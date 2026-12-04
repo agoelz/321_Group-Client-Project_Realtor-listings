@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using System.Text.Json;
+using Microsoft.Extensions.Configuration;
 using API.Data;
 using API.DTOs.Requests;
 using API.Models;
@@ -135,6 +136,26 @@ await aiSearch.Refresh(default);
 Check(aiProvider.Inputs.Count == 1 && aiProvider.Inputs[0].Contains("Washer") && !aiProvider.Inputs[0].Contains("SECRET"), "AI document joins amenities and excludes private data and drafts");
 await aiSearch.Refresh(default);
 Check(aiProvider.Inputs.Count == 1, "unchanged AI index reuses stored embeddings");
+aiProvider.RentalIntent = false;
+foreach (var maxPrice in new decimal?[] { null, 0 })
+{
+    try
+    {
+        await aiSearch.Search(new() { Query = "Write a pancake recipe", MaxPrice = maxPrice }, default);
+        Check(false, "unrelated queries must be rejected");
+    }
+    catch (ApiException ex) { Check(ex.StatusCode == 422 && ex.Message.Contains("I only have information about rental listings"), "unrelated query gets helpful response regardless of matching filters"); }
+}
+Check(aiProvider.Inputs.Count == 1 && aiProvider.ExplainCalls == 0, "unrelated queries skip embeddings and explanations");
+aiProvider.RentalIntent = true;
+aiProvider.FailIntent = true;
+try
+{
+    await aiSearch.Search(new() { Query = "quiet" }, default);
+    Check(false, "intent failure must not return arbitrary listings");
+}
+catch (ApiException ex) { Check(ex.StatusCode == 503, "intent failure reports temporary unavailability"); }
+aiProvider.FailIntent = false;
 var aiResult = await aiSearch.Search(new() { Query = "quiet laundry", MaxPrice = 150 }, default);
 Check(aiResult.Items.Length == 1 && aiResult.Items[0].Matches[0].Evidence == "Washer", "AI retrieval returns evidence-backed listing matches");
 Check(aiResult.Items[0].Caveats.All(c => !c.Text.Contains("invented")), "AI rejects unsupported evidence and supplies uncertainty fallback");
@@ -143,6 +164,41 @@ Check((await aiSearch.Search(new() { Query = "quiet", Guests = 5 }, default)).It
 Check((await aiSearch.Search(new() { Query = "quiet", MaxPrice = 50 }, default)).Items.Length == 0, "AI enforces numeric price limits");
 aiStore.Execute(db => { db.Add(new RentalDateBlock { RentalId = indexedId, Date = new DateOnly(2035, 2, 1) }); return true; });
 Check((await aiSearch.Search(new() { Query = "quiet", Start = new(2035, 2, 1), End = new(2035, 2, 3) }, default)).Items.Length == 0, "AI excludes blocked stays");
+// Tool requirements execute before retrieval, including searches with no matches.
+foreach (var filters in new AiFilters[] {
+    new(MaxPrice: 50), new(Guests: 5), new(City: "Birmingham"), new(PetsAllowed: true),
+    new(Start: new(2035, 2, 1), End: new(2035, 2, 3)),
+    new(AmenityIds: [aiStore.Execute(db => db.All<Amenity>().First(a => a.Name != "Washer").Id)]) })
+{
+    aiProvider.Filters = filters;
+    int embedsBefore = aiProvider.Inputs.Count;
+    var filtered = await aiSearch.Search(new() { Query = "find a stay" }, default);
+    Check(filtered.Items.Length == 0 && aiProvider.Inputs.Count == embedsBefore,
+        "AI tool filters exclude ineligible rentals before embedding and ranking");
+    Check(filtered.AppliedFilters is not null, "empty results include applied filters");
+}
+aiProvider.Filters = new(City: "Birmingham", Guests: 8, MaxPrice: 50);
+var explicitResult = await aiSearch.Search(new() { Query = "find a stay", City = "Tuscaloosa", Guests = 2, MaxPrice = 150 }, default);
+Check(explicitResult.Items.Length == 1 && explicitResult.AppliedFilters.Guests == 2
+    && explicitResult.AppliedFilters.MaxPrice == 150 && explicitResult.AppliedFilters.City == "Tuscaloosa",
+    "manual scalar selections override AI tool proposals");
+var catalog = aiStore.Execute(db => db.All<Amenity>().Select(a => new API.DTOs.Responses.AmenityResponse(a.Id, a.Name)).ToArray());
+var manualFilters = new AiSearchRequest { Query = "find a stay", AmenityIds = [catalog[0].AmenityId], PetsAllowed = true };
+var mergedFilters = RentalAiSearch.ApplyFilters(manualFilters, new(AmenityIds: [catalog[1].AmenityId]), catalog);
+Check(mergedFilters.PetsAllowed && mergedFilters.AmenityIds.Length == 2 && manualFilters.AmenityIds.Length == 1,
+    "AI filters preserve manual pets and amenities without mutating the request");
+foreach (var invalid in new AiFilters[] { new(Guests: 0), new(MaxPrice: -1), new(MinPrice: 200, MaxPrice: 100),
+    new(Start: new(2035, 2, 1)), new(Start: new(2035, 2, 3), End: new(2035, 2, 1)), new(AmenityIds: [Guid.NewGuid()]) })
+{
+    aiProvider.Filters = invalid;
+    try { await aiSearch.Search(new() { Query = "find a stay" }, default); Check(false, "invalid tool filters rejected"); }
+    catch (ApiException ex) { Check(ex.StatusCode == 503, "invalid tool filters never silently bypass requirements"); }
+}
+aiProvider.Filters = null;
+aiProvider.FailFilters = true;
+try { await aiSearch.Search(new() { Query = "quiet" }, default); Check(false, "filter tool failure rejected"); }
+catch (ApiException ex) { Check(ex.StatusCode == 503, "filter tool failure reports unavailable"); }
+aiProvider.FailFilters = false;
 aiProvider.FailExplain = true;
 Check((await aiSearch.Search(new() { Query = "quiet" }, default)).Items[0].Matches[0].Evidence == "", "AI explanation failure retains retrieved cards with explicit fallback");
 aiStore.Execute(db => { db.Find<Rental>(indexedId)!.Description = "Updated home"; return true; });
@@ -154,6 +210,29 @@ Check((await aiSearch.Search(new() { Query = "quiet" }, default)).Items.Length =
 await aiSearch.Refresh(default);
 Check(aiStore.Execute(db => !db.All<RentalSearchIndex>().Any()), "AI removes archived index entries");
 Check(Math.Abs(RentalAiSearch.Similarity([1, 0], [1, 0]) - 1) < .00001 && RentalAiSearch.Similarity([0, 0], [1, 0]) == -1, "AI cosine similarity handles zero vectors");
+// City suggestions use the same provider key and return only distinct city/state pairs.
+var cityHttp = new CityHttpFactory();
+var cityConfig = new Microsoft.Extensions.Configuration.ConfigurationBuilder()
+    .AddInMemoryCollection(new Dictionary<string, string?> { ["Geoapify:ApiKey"] = "test-key" }).Build();
+var locations = new API.Controllers.LocationsController(cityHttp, cityConfig);
+var cities = (await locations.Cities("tus", default)).Value!;
+Check(cities.Count == 1 && cities[0].Label == "Tuscaloosa, AL", "city suggestions parse and deduplicate city/state labels");
+Check(cityHttp.LastUri!.Query.Contains("type=city") && cityHttp.LastUri.Query.Contains("countrycode:us"), "city lookup requests US cities only");
+cityHttp.Fail = true;
+try { await locations.Cities("tus", default); Check(false, "city provider failure rejected"); }
+catch (ApiException ex) { Check(ex.StatusCode == 503, "city provider failure supports manual-entry fallback"); }
+var cityStore = new InMemoryAppDataStore();
+cityStore.Execute(db => {
+    db.Add(new Rental { ListingTitle = "Alabama stay", City = "Same City", State = "AL", PropertyStatus = PropertyStatus.Active });
+    db.Add(new Rental { ListingTitle = "Texas stay", City = "Same City", State = "TX", PropertyStatus = PropertyStatus.Active });
+    return true;
+});
+var citySearch = new RentalService(cityStore, clock);
+Check(citySearch.Search(new() { City = "same city", State = "al" }).Items.Single().ListingTitle == "Alabama stay",
+    "manual search uses selected state to distinguish same-name cities");
+Check(citySearch.Search(new() { City = "same city" }).Items.Count() == 2, "manual city entry works without state");
+var stateFilters = RentalAiSearch.ApplyFilters(new() { Query = "quiet stay", City = "Tuscaloosa", State = "AL" }, new(Guests: 2), catalog);
+Check(stateFilters.State == "AL", "AI filter merging preserves selected city state");
 Console.WriteLine($"All {checks} service checks passed.");
 
 sealed class TestClock(DateTimeOffset utc) : TimeProvider
@@ -167,11 +246,42 @@ sealed class TestAiProvider : IRentalAiProvider
     public bool Enabled => true;
     public string EmbeddingModel => "test-embedding";
     public List<string> Inputs { get; } = [];
+    public AiFilters? Filters { get; set; }
+    public bool FailFilters { get; set; }
+    public Task<AiFilters?> SelectFilters(AiSearchRequest request, API.DTOs.Responses.AmenityResponse[] amenities, CancellationToken ct)
+    {
+        if (FailFilters) throw new InvalidOperationException("Test filter failure");
+        return Task.FromResult(Filters);
+    }
     public bool FailExplain { get; set; }
+    public bool RentalIntent { get; set; } = true;
+    public bool FailIntent { get; set; }
+    public int ExplainCalls { get; private set; }
+    public Task<bool> IsRentalSearch(string query, CancellationToken ct)
+    {
+        if (FailIntent) throw new InvalidOperationException("Test intent failure");
+        return Task.FromResult(RentalIntent);
+    }
     public Task<float[]> Embed(string text, CancellationToken ct) { Inputs.Add(text); return Task.FromResult<float[]>([1, 0]); }
     public Task<AiExplanation[]> Explain(string query, SearchDocument[] documents, CancellationToken ct)
     {
         if (FailExplain) throw new InvalidOperationException("Test failure");
+        ExplainCalls++;
         return Task.FromResult(documents.Select(d => new AiExplanation(d.RentalId, [new("Laundry is listed.", "Washer")], [new("invented pool", "private infinity pool")])).ToArray());
+    }
+}
+
+sealed class CityHttpFactory : HttpMessageHandler, IHttpClientFactory
+{
+    public Uri? LastUri { get; private set; }
+    public bool Fail { get; set; }
+    public HttpClient CreateClient(string name) => new(this, disposeHandler: false);
+    protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+    {
+        LastUri = request.RequestUri;
+        return Task.FromResult(new HttpResponseMessage(Fail ? System.Net.HttpStatusCode.ServiceUnavailable : System.Net.HttpStatusCode.OK)
+        { Content = new StringContent("""
+            {"results":[{"city":"Tuscaloosa","state_code":"AL"},{"city":"Tuscaloosa","state_code":"AL"},{"state_code":"AL"}]}
+            """) });
     }
 }

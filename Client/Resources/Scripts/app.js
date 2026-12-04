@@ -356,17 +356,22 @@
     };
   }
 
-  // Debounced host address suggestions; cancel work when leaving the view.
+  // Debounced address and city suggestions; cancel work when leaving the view.
   function createAddressAutocomplete(context) {
-    return form => {
-        const input = form.elements.streetAddress;
+    return (form, cityOnly = false) => {
+        const input = cityOnly ? form.elements.city : form.elements.streetAddress;
+        const noun = cityOnly ? 'city' : 'address';
         const list = document.createElement('div'); list.id = `${input.id}-suggestions`; list.setAttribute('role', 'listbox'); list.hidden = true;
         list.className = 'address-suggestions';
         const status = document.createElement('p'); status.className = 'input-help'; status.setAttribute('role', 'status');
-        status.textContent = 'Type at least 3 characters for US address suggestions, or enter your address manually.';
+        status.textContent = `Type at least 3 characters for US ${noun} suggestions, or enter the ${noun} manually.`;
         const credit = document.createElement('p'); credit.className = 'input-help';
         credit.innerHTML = 'Powered by <a href="https://www.geoapify.com/" target="_blank" rel="noopener">Geoapify</a> · <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap contributors</a>';
         input.after(list, status, credit);
+        if (cityOnly) {
+            const control = document.createElement('div'); control.className = 'city-autocomplete-control';
+            input.before(control); control.append(input, list);
+        }
         input.setAttribute('role', 'combobox'); input.setAttribute('aria-autocomplete', 'list'); input.setAttribute('aria-controls', list.id); input.setAttribute('aria-expanded', 'false'); input.autocomplete = 'off';
         let timer, controller, sequence = 0, items = [], active = -1, selecting = false;
         function close() { list.hidden = true; input.setAttribute('aria-expanded', 'false'); input.removeAttribute('aria-activedescendant'); active = -1; }
@@ -374,22 +379,28 @@
         function choose(index) {
             const item = items[index]; if (!item) return;
             cancel(); selecting = true;
-            for (const name of ['streetAddress', 'city', 'state', 'zipCode', 'latitude', 'longitude', 'propertyTimeZone']) {
+            if (cityOnly) {
+                input.value = item.label;
+                input.dataset.selectedCity = item.city;
+                input.dataset.selectedState = item.state;
+                input.dispatchEvent(new Event('input', { bubbles: true }));
+            } else for (const name of ['streetAddress', 'city', 'state', 'zipCode', 'latitude', 'longitude', 'propertyTimeZone']) {
                 form.elements[name].value = item[name] ?? '';
                 form.elements[name].dispatchEvent(new Event('input', { bubbles: true }));
             }
-            selecting = false; status.textContent = 'Address filled. Review the fields and enter any apartment or unit separately.';
+            selecting = false; status.textContent = cityOnly ? `Selected ${item.label}.` : 'Address filled. Review the fields and enter any apartment or unit separately.';
             input.focus();
         }
         input.addEventListener('input', () => {
             if (selecting) return;
+            if (cityOnly) { delete input.dataset.selectedCity; delete input.dataset.selectedState; }
             cancel(); const run = sequence, text = input.value.trim();
             if (text.length < 3) { status.textContent = 'Type at least 3 characters for suggestions.'; return; }
-            status.textContent = 'Looking for addresses…';
+            status.textContent = `Looking for ${cityOnly ? 'cities' : 'addresses'}...`;
             timer = setTimeout(async () => {
                 controller = new AbortController();
                 try {
-                    const results = await context.api.api(`/locations/autocomplete?text=${encodeURIComponent(text)}`, { signal: controller.signal });
+                    const results = await context.api.api(`/locations/${cityOnly ? 'cities' : 'autocomplete'}?text=${encodeURIComponent(text)}`, { signal: controller.signal });
                     if (run !== sequence || !input.isConnected) return;
                     items = results; list.replaceChildren();
                     items.forEach((item, index) => {
@@ -397,8 +408,8 @@
                         option.addEventListener('pointerdown', e => e.preventDefault()); option.addEventListener('click', () => choose(index)); list.append(option);
                     });
                     list.hidden = !items.length; input.setAttribute('aria-expanded', String(!!items.length));
-                    status.textContent = items.length ? 'Choose an address. Use arrow keys and Enter, or click a suggestion.' : 'No matching addresses. Keep typing or enter the fields manually.';
-                } catch (e) { if (run === sequence && e.name !== 'AbortError') { close(); status.textContent = e.message + ' You can still enter the address manually.'; } }
+                    status.textContent = items.length ? `Choose a ${noun} suggestion. Use arrow keys and Enter, or click a suggestion.` : `No matching ${noun} suggestions. Keep typing or enter the field manually.`;
+                } catch (e) { if (run === sequence && e.name !== 'AbortError') { close(); status.textContent = e.message + ` You can still enter the ${noun} manually.`; } }
             }, 350);
         });
         input.addEventListener('keydown', event => {
@@ -427,33 +438,68 @@
             <details><summary>Price & amenities</summary><div class="form-grid">${field('minPrice', 'Minimum nightly rate ($)', { type: 'number', min: 0, max: 1000000, step: '.01', value: params.get('minPrice') || '' })}${field('maxPrice', 'Maximum nightly rate ($)', { type: 'number', min: 0, max: 1000000, step: '.01', value: params.get('maxPrice') || '' })}</div><p class="input-help">Filters use the base nightly rate. Weekend rates, seasonal prices, and fees may vary.</p><div class="chips" id="amenity-filters"></div></details><p data-feedback hidden></p></form></section>
             <div class="row results-toolbar"><div><span class="eyebrow">Room to make memories</span><h2>Find your next getaway</h2></div><p id="result-count" class="muted" role="status"></p></div><div id="results" class="property-grid"></div><div id="pagination" class="pager"></div>`;
         const form = $('#search-form'); datePair(form);
+        if (params.get('city') && params.get('state')) {
+            form.elements.city.value = `${params.get('city')}, ${params.get('state')}`;
+            form.elements.city.dataset.selectedCity = params.get('city');
+            form.elements.city.dataset.selectedState = params.get('state');
+        }
+        context.addressAutocomplete(form, true);
+        function selectedLocation() {
+            const input = form.elements.city;
+            return { city: input.dataset.selectedCity || input.value.trim(), state: input.dataset.selectedState || '' };
+        }
+        function scrollToListings(selector) {
+            if (!context.isActive()) return;
+            $(selector)?.scrollIntoView({
+                behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth',
+                block: 'start'
+            });
+        }
+        let amenities = [];
         const aiPanel = document.createElement('section'); aiPanel.className = 'panel ai-search-panel';
-        aiPanel.innerHTML = `<h2>Find a stay with AI</h2><p>Describe what matters to you. The manual filters above still apply.</p><form id="ai-search-form" class="stack">${field('query', 'What are you looking for?', { type: 'textarea', required: true, maxLength: 1000, help: 'For example: a quiet place with laundry and room for a family. Put firm dates, guest counts, prices, and amenities in the filters above.' })}<label class="check"><input type="checkbox" name="petsAllowed">Only properties that allow pets</label><p class="small muted">Your query and public listing details are sent to OpenAI. AI explanations may be imperfect; verify the listing before booking.</p><p data-feedback hidden></p><button type="submit" class="button primary">Find AI matches</button></form><p id="ai-notice" role="status"></p><div id="ai-results" class="property-grid"></div>`;
+        aiPanel.innerHTML = `<h2>Find a stay with AI</h2><p>Describe what matters to you. AI can add filters from your request. Your manual selections take precedence.</p><form id="ai-search-form" class="stack">${field('query', 'What are you looking for?', { type: 'textarea', required: true, maxLength: 1000, help: 'For example: a quiet place with laundry and room for a family. Include a city, nightly budget, guest count, or required amenities. Use exact dates with a year. Review the applied filters below.' })}<label class="check"><input type="checkbox" name="petsAllowed">Only properties that allow pets</label><p class="small muted">Your query and public listing details are sent to OpenAI. AI explanations may be imperfect; verify the listing before booking.</p><p data-feedback hidden></p><button type="submit" class="button primary">Find AI matches</button></form><p id="ai-notice" role="status"></p><p id="ai-applied-filters" role="status"></p><div id="ai-results" class="property-grid"></div>`;
         document.querySelector('.search-panel').after(aiPanel);
         let aiGeneration = 0;
-        form.addEventListener('input', () => { aiGeneration++; $('#ai-results').replaceChildren(); $('#ai-notice').textContent = 'Filters changed. Run AI search again to apply them.'; });
+        form.addEventListener('input', () => { aiGeneration++; $('#ai-applied-filters').textContent = ''; $('#ai-results').replaceChildren(); $('#ai-notice').textContent = 'Filters changed. Run AI search again to apply them.'; });
         bindForm($('#ai-search-form'), async data => {
             if (!form.reportValidity()) throw new Error('Correct the manual filters first.');
             const filters = new FormData(form), body = { query: data.query, petsAllowed: data.petsAllowed, amenityIds: filters.getAll('amenityIds') };
-            for (const key of ['city', 'start', 'end']) if (filters.get(key)) body[key] = filters.get(key);
+            for (const key of ['start', 'end']) if (filters.get(key)) body[key] = filters.get(key);
+            const selected = selectedLocation();
+            if (selected.city) body.city = selected.city;
+            if (selected.state) body.state = selected.state;
             for (const key of ['guests', 'minPrice', 'maxPrice']) if (filters.get(key)) body[key] = Number(filters.get(key));
             const run = ++aiGeneration;
-            $('#ai-results').replaceChildren(); $('#ai-results').setAttribute('aria-busy', 'true'); $('#ai-notice').textContent = 'Finding and comparing matching stays...';
+            $('#ai-applied-filters').textContent = ''; $('#ai-results').replaceChildren(); $('#ai-results').setAttribute('aria-busy', 'true'); $('#ai-notice').textContent = 'Finding and comparing matching stays...';
             try {
                 const result = await api('/rentals/ai-search', { method: 'POST', body, signal: AbortSignal.timeout(50000) });
                 if (run !== aiGeneration) return;
                 $('#ai-notice').textContent = result.notice;
+                const applied = result.appliedFilters || body;
+                const labels = [];
+                if (applied.city) labels.push(`City: ${applied.city}${applied.state ? ', ' + applied.state : ''}`);
+                if (applied.start && applied.end) labels.push(`Stay: ${applied.start} to ${applied.end}`);
+                if (applied.guests != null) labels.push(`Guests: ${applied.guests}`);
+                if (applied.minPrice != null) labels.push(`Minimum nightly rate: ${money(applied.minPrice)}`);
+                if (applied.maxPrice != null) labels.push(`Maximum nightly rate: ${money(applied.maxPrice)}`);
+                if (applied.petsAllowed) labels.push('Pets allowed');
+                for (const id of applied.amenityIds || []) {
+                    const amenity = amenities.find(a => a.amenityId === id);
+                    if (amenity) labels.push(amenity.name);
+                }
+                $('#ai-applied-filters').textContent = `Applied filters: ${labels.join('; ') || 'None'}. Manual selections take precedence; AI may add requirements from your request.`;
                 const claims = items => items.map(c => `<li>${esc(c.text)}${c.evidence ? `<details><summary>Listing evidence</summary><q>${esc(c.evidence)}</q></details>` : ''}</li>`).join('');
                 $('#ai-results').innerHTML = result.items.length ? result.items.map(hit => {
                     const r = hit.rental, link = new URLSearchParams({ id: r.rentalId });
-                    for (const key of ['start', 'end', 'guests']) if (body[key]) link.set(key, body[key]);
+                    for (const key of ['start', 'end', 'guests']) if (applied[key]) link.set(key, applied[key]);
                     return `<article class="property-card panel" data-ai-rental="${esc(r.rentalId)}"><h3>${esc(r.listingTitle)}</h3><p>${esc(r.city)}, ${esc(r.state)} &middot; ${money(r.nightlyRate)} / night &middot; Up to ${r.maximumGuests} guests</p><h4>Matches</h4><ul>${claims(hit.matches)}</ul><h4>Tradeoffs or unknowns</h4><ul>${claims(hit.caveats)}</ul><a class="button secondary" href="#/booking?${esc(link)}">View this property</a></article>`;
                 }).join('') : '<p>No AI matches to show. Try fewer filters or use manual search.</p>';
+                scrollToListings('#ai-results');
             } catch (e) { if (run === aiGeneration) { $('#ai-notice').textContent = 'Manual search remains available.'; throw e; } }
             finally { if (context.isActive()) $('#ai-results').removeAttribute('aria-busy'); }
         });
         let current = new URLSearchParams(params), generation = 0;
-        async function load(page = 1) {
+        async function load(page = 1, scrollToResults = false) {
             const run = ++generation;
             current.set('page', page); current.set('pageSize', '9');
             $('#result-count').textContent = 'Finding your next stay…';
@@ -467,7 +513,8 @@
                     for (const key of ['start', 'end', 'guests']) if (current.get(key)) query.set(key, current.get(key));
                     return `<article class="property-card" data-rental="${esc(r.rentalId)}"><div data-photo>${photo('')}</div><div class="property-details"><div class="row"><p>${esc(r.city)}, ${esc(r.state)}</p><span class="small">${r.averageRating == null ? 'New listing' : `★ ${r.averageRating}`}</span></div><h3>${esc(r.listingTitle)}</h3><p class="price">${money(r.nightlyRate)} <span>/ night</span></p><p class="property-facts">Up to ${r.maximumGuests} guests<br>${r.amenities.map(a => esc(a.name)).join(' · ') || 'A space to make your own'}</p><a class="button secondary booking-button" href="#/booking?${esc(query)}">Explore this stay →</a></div></article>`;
                 }).join('') : empty('No stays found just yet.', 'Try a different city, fewer filters, or new dates. Hosts can publish the first rental from their dashboard.', '<a class="text-link" href="#/owner">Manage properties →</a>');
-                pager($('#pagination'), result, load);
+                pager($('#pagination'), result, page => load(page, true));
+                if (scrollToResults) scrollToListings('#results');
                 // Photos are optional; a missing image does not hide a valid listing.
                 await Promise.allSettled(result.items.map(async r => {
                     const photos = await api(`/rentals/${r.rentalId}/photos?pageSize=1`);
@@ -478,15 +525,19 @@
         bindForm(form, async (_, f) => {
             current = new URLSearchParams();
             for (const [key, value] of new FormData(f)) if (String(value).trim()) current.append(key, value);
+            const selected = selectedLocation();
+            current.delete('city');
+            if (selected.city) current.set('city', selected.city);
+            if (selected.state) current.set('state', selected.state);
             if (current.has('minPrice') && current.has('maxPrice') && Number(current.get('minPrice')) > Number(current.get('maxPrice'))) throw new Error('Maximum price must be at least the minimum price.');
             const address = new URL(location.href);
             address.hash = `${currentHash().split('?')[0]}?${current}`;
             history.replaceState(null, '', address.href);
-            await load();
+            await load(1, true);
         });
         const outcomes = await Promise.allSettled([
             load(Number(params.get('page')) || 1),
-            api('/amenities?pageSize=100').then(result => { $('#amenity-filters').innerHTML = result.items.map(a => `<label class="check"><input type="checkbox" name="amenityIds" value="${esc(a.amenityId)}" ${params.getAll('amenityIds').includes(a.amenityId) ? 'checked' : ''}>${esc(a.name)}</label>`).join(''); })
+            api('/amenities?pageSize=100').then(result => { amenities = result.items; $('#amenity-filters').innerHTML = result.items.map(a => `<label class="check"><input type="checkbox" name="amenityIds" value="${esc(a.amenityId)}" ${params.getAll('amenityIds').includes(a.amenityId) ? 'checked' : ''}>${esc(a.name)}</label>`).join(''); })
         ]);
         const failure = outcomes.find(r => r.status === 'rejected');
         if (failure) { $('#result-count').textContent = 'Unable to load rentals'; notice($('#page-feedback'), failure.reason.message); }

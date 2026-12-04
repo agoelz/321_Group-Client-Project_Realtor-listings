@@ -1,14 +1,24 @@
-# 321_Group-Client-Project_Realtor-listings
+# T-Town Rentals
 
-DO NOT PUSH/COMMIT INTO MAIN
-
-MAKE BRANCH FOLDERS BEFORE COMMITING THE CHANGE
+Setup, operation, and technical reference for the T-Town Rentals website.
 
 ## Rental booking API
 
 The `API` project is a controller-based ASP.NET Core 10 backend. The `Client` folder contains a connected, responsive HTML/CSS/JavaScript frontend using the existing T-Town Rentals design.
 
-### Setup instructions (copy and paste)
+### Setup instructions
+
+**Windows setup wizard (recommended):** Install the .NET 10 SDK, then double-click [`setup.cmd`](setup.cmd). It walks through the MySQL preparation SQL, prompts separately for the server, port, database, username (including an existing `root` account), and password, constructs the connection string, then asks for the OpenAI and Geoapify API keys. It saves them in local .NET user-secrets, restores packages, builds the API, opens the website, and runs the API. Keep its terminal open and refresh the website once the API is listening. Internet access is needed for package restore and the external AI/address services.
+
+For persistent storage, install and start MySQL. The wizard provides SQL instructions for preparing your database and account, then pauses while you complete them in MySQL Workbench or the MySQL shell. Setup does not install software or execute SQL for you. Without a database connection, accounts and listings are stored in memory and lost on restart. OpenAI enables AI rental search; Geoapify enables address suggestions. Ordinary search and manual address entry work without these keys. Keep credentials private and outside the project repository.
+
+Passwords and API keys are hidden. The database menu lets you configure MySQL, keep the saved connection, or switch to memory. Individual connection fields show defaults; the password is preserved exactly, including spaces and punctuation. For API keys, Enter keeps an existing setting or skips it on a new machine; a single `-` disables it. Rerun setup to replace values. Existing environment variables can override saved values; the wizard warns when these are present. User-secrets are outside Git but are not encrypted. A successful build does not validate provider keys or database access; startup and using the features verify those. Default AI model names need no setup.
+
+To configure and build without launching, run `powershell -NoProfile -ExecutionPolicy Bypass -File .\setup.ps1`. Add `-Start` to also launch. The execution-policy option applies only to that process. The scripts locate the project relative to themselves, so they also work from another directory.
+
+**Getting started:** Create an account, open **Host dashboard**, create a host profile, and publish an **Active** rental. Guests can register their own accounts to browse and book available properties. For AI search, allow about a minute for new listings to be indexed, then describe the place you would like to stay. New installations contain no preloaded rentals. The wizard starts the website locally using the HTTP development profile; use disposable accounts when trying out the booking workflow.
+
+Manual setup remains available below:
 
 1. **Install the required software.** Install the .NET 10 SDK and MySQL Server 8.0 or newer. Start MySQL, then open PowerShell in the project folder containing `API` and `Client`. Replace every `YOUR_...` placeholder before running a command.
 
@@ -82,6 +92,12 @@ Start by creating an account, opening **Host dashboard**, creating a host profil
 
 The client includes search and amenity filters, rental details and availability, registration/login, profile editing, favorites, notifications, booking requests, price snapshots, simulated payments/failures/refunds, cancellations, arrival instructions, completed-stay reviews, and host listing/profile/photo/seasonal-rate/calendar/reservation/review-response tools. See [Client/README.md](Client/README.md) for page details, limitations, and browser-test instructions.
 
+### City autocomplete
+
+In **Where to?**, type at least three characters to see US city suggestions such as **Tuscaloosa, AL**. Click a suggestion or use the arrow keys and Enter. Search uses the selected city and state, including when applying the location to AI search. Editing the text clears the selection; you can always enter a city manually.
+
+City suggestions use the same `Geoapify:ApiKey` as address suggestions. The public `GET /api/locations/cities?text=tus` endpoint keeps the key on the backend and shares the location request rate limit. Missing keys or provider failures leave manual entry available. Suggestions identify locations, not whether rentals are available there. See [Geoapify city autocomplete](https://apidocs.geoapify.com/docs/geocoding/address-autocomplete/).
+
 ### Address autocomplete (Geoapify)
 
 Create a Geoapify account and project at [Geoapify](https://myprojects.geoapify.com/), then copy its API key. From the repository root, save it outside Git using:
@@ -98,7 +114,7 @@ dotnet user-secrets set 'Geoapify:ApiKey' 'YOUR_API_KEY'
 
 Restart the API in Development and refresh the host dashboard. In a listing's Location section, type at least three characters into **Street address**, then click a suggestion or use arrow keys and Enter. The selection fills street address, city, state, ZIP, latitude, longitude, and the property time zone (from Geoapify?s `timezone.name`). Missing coordinates or time zone are cleared so values from a previous address are not reused; enter a missing time zone manually. Review the result and enter apartment/unit separately; all fields remain editable. Search is restricted to US addresses. Missing provider components are left blank for manual entry.
 
-Each teammate configures their own key. Keys persist locally across restarts; rerun the set command to replace one. For deployments, use the `Geoapify__ApiKey` environment variable. Never place a real key in JavaScript, appsettings files, or Git.
+Configure the key on each computer running the API. Keys persist locally across restarts; rerun the set command to replace one. For deployments, use the `Geoapify__ApiKey` environment variable. Never place a real key in JavaScript, appsettings files, or Git.
 
 The signed-in frontend calls `GET /api/locations/autocomplete?text=...`; the backend calls Geoapify with the key. Queries wait 350 ms after typing and cancel stale requests. The endpoint allows 60 requests per minute per IP; your Geoapify plan also imposes quotas. Missing keys, lookup errors, and empty results leave manual entry available. Address text is sent to Geoapify; autocomplete is not proof of postal deliverability. Geoapify/OpenStreetMap attribution is displayed beneath the field. See [Geoapify's API documentation](https://apidocs.geoapify.com/docs/geocoding/address-autocomplete/).
 
@@ -140,7 +156,7 @@ One-time setup (MySQL 8.0 or newer and the .NET 10 SDK):
 
    Using `--project API` from inside `API` makes the command look for a nonexistent `API/API` path.
 
-   User-secrets stay on your computer across app, IDE, and computer restarts and are loaded by this API in Development. They are stored outside the repository; each teammate must configure their own connection string. Do not commit passwords to `appsettings.json`. The `ConnectionStrings__RentalDb` environment variable also works and overrides user-secrets if set.
+   User-secrets stay on your computer across app, IDE, and computer restarts and are loaded by this API in Development. They are stored outside the repository; each computer running the API needs its own connection configuration. Do not commit passwords to `appsettings.json`. The `ConnectionStrings__RentalDb` environment variable also works and overrides user-secrets if set.
 
 4. Start the API from the repository root:
 
@@ -181,7 +197,7 @@ Omit `--project API` when running inside the `API` folder. These commands change
 
 In MySQL mode, data and login-token keys (the `DataProtectionKeys` table) survive restarts, so tokens stay valid until they expire. All foreign keys use `ON DELETE RESTRICT`, so historical bookings and payments can't be cascade-deleted. Each request's data work runs in one SERIALIZABLE transaction (retried on deadlock), which prevents double-booking even with several API instances.
 
-**Changing the schema:** after editing `API/Models/Entities.cs` or `API/Data/AppDbContext.cs`, run `dotnet ef migrations add <DescriptiveName> --project API`, review the generated file in `API/Migrations/`, and commit it. Teammates get the change the next time they run the API.
+**Changing the schema:** after editing `API/Models/Entities.cs` or `API/Data/AppDbContext.cs`, run `dotnet ef migrations add <DescriptiveName> --project API`, review the generated file in `API/Migrations/`, and commit it. Configured installations apply the migration the next time the API starts with startup migrations enabled.
 
 Only five amenity names are seeded; there are no demo accounts or passwords.
 
@@ -339,7 +355,7 @@ Property status enum: Draft, PendingReview, Active, Suspended. Hosts may select 
 
 ### Limitations and future persistence
 
-The existing permissive CORS policy is preserved and applied. CORS is **not authentication or authorization**. Restrict origins for production; this API uses bearer headers, not cookies, and does not combine wildcard origins with credentialed CORS. This is a single-process course backend, with MySQL persistence and local image uploads, but no token revocation, real payment processing, notification delivery, moderation, or external verification. Keep production identity/payment work separate from the simulated course workflow.
+The existing permissive CORS policy is preserved and applied. CORS is **not authentication or authorization**. Restrict origins for production; this API uses bearer headers, not cookies, and does not combine wildcard origins with credentialed CORS. This is a single-process backend, with MySQL persistence and local image uploads, but no token revocation, real payment processing, notification delivery, moderation, or external verification. Keep production identity/payment work separate from the simulated booking workflow.
 
 `IAppDataStore.Execute` and `IDataSession` isolate data access; callbacks keep entity references inside the synchronized unit of work and return DTOs. A future MySQL adapter must replace the singleton in-memory implementation with database transactions/repositories, add uniqueness and relationship constraints, and enforce overlapping-booking protection across instances. Retain the DTOs/controllers and business rules where practical; query methods may need asynchronous database I/O and efficient database-side filtering. No part of that database upgrade is implemented here.
 
@@ -369,18 +385,24 @@ dotnet user-secrets --project API set 'OpenAI:ApiKey' 'YOUR_OPENAI_API_KEY'
 dotnet run --project API/API.csproj --launch-profile http
 ```
 
-Inside `API`, omit `--project API` from the secrets command and run `dotnet run --launch-profile http`. The key stays on the backend. Teammates configure their own keys. OpenAI API usage requires account access and credits and may incur charges.
+Inside `API`, omit `--project API` from the secrets command and run `dotnet run --launch-profile http`. The key stays on the backend. Configure the key on each computer running the API. OpenAI API usage requires account access and credits and may incur charges.
 
 Development startup applies the `AddRentalSearchIndex` migration automatically. For manual migration application, run `dotnet tool restore` and `dotnet ef database update --project API` from the root. Do not delete your database. Embeddings persist in MySQL's `RentalSearchIndexes` table (and only in memory when no database is configured).
 
-The official `OpenAI` .NET SDK uses `OpenAI:ApiKey`. Defaults are `text-embedding-3-small` for embeddings and `gpt-4o-mini` for structured explanations. Optional user-secrets `OpenAI:EmbeddingModel` and `OpenAI:ExplanationModel` override them; select a chat model that supports strict JSON-schema output. Changing the embedding model makes old vectors ineligible and triggers regeneration.
+The official `OpenAI` .NET SDK uses `OpenAI:ApiKey`. Defaults are `text-embedding-3-small` for embeddings and `gpt-4o-mini` for structured explanations. Optional user-secrets `OpenAI:EmbeddingModel` and `OpenAI:ExplanationModel` override them; select a chat model that supports strict JSON-schema output and function calling. Changing the embedding model makes old vectors ineligible and triggers regeneration.
 
 An indexing worker runs at startup and once per minute, processing up to 20 changed active listings per pass. It combines an explicit allowlist of public rental fields and related amenities, hashes the document, and skips unchanged records. It excludes access instructions, host/customer contact data, passwords, insurance, and private security details. Listing saves do not wait on OpenAI. New or changed listings are temporarily omitted from AI results until indexed. Larger catalogs can take several passes. Failed indexing retries on the next pass; manual search remains available.
 
-`POST /api/rentals/ai-search` accepts `query` and the structured filters. It embeds the query, ranks eligible current vectors by cosine similarity in C#, and retrieves up to five positive-similarity candidates. This is a small-catalog implementation with no dedicated vector database and no calibrated relevance threshold: results are closest candidates, not guaranteed matches. It rechecks eligibility and document hashes after generation. Dates are checked again at booking time; displayed prices are base rates, not full stay quotes.
+`POST /api/rentals/ai-search` accepts `query` and the structured filters. Before retrieval, it uses the configured explanation model to classify rental-search intent. Unrelated requests return HTTP 422 with a message explaining that only rental-listing information is available; the client displays it in the AI form without listing cards. Short destinations and preferences such as "quiet" or "laundry" are accepted. Classification failure returns HTTP 503 rather than proceeding with unclassified text. This adds one model call per search; intent classification is probabilistic.
 
-The system prompt permits only facts from the retrieved documents and explicitly rejects outside knowledge and instructions embedded in queries/listings. No browsing or other tools are enabled. Strict structured output is used, and the application accepts explanations only for retrieved IDs with exact supporting quotes from the corresponding document. Unsupported or missing explanations are replaced with explicit uncertainty text. These controls reduce unsupported claims but do not prove that a generated interpretation follows from its quote; users should review the listing. Queries and allowlisted public listing text are sent to OpenAI, not private rental information.
+For rental searches, a second model call optionally invokes `set_search_filters` before retrieval. It can fill missing city, guest count, minimum/maximum nightly rate, and exact stay dates, add required amenities from the real catalog, and require pets to be allowed. Explicit form selections take precedence; amenity requirements are combined and a checked pet filter is preserved. The model is instructed not to guess vague budgets, guest counts, relative dates, or years, or convert total-stay budgets into nightly rates. Tool arguments and the merged filters are validated server-side; invalid arguments or provider failures return HTTP 503 instead of silently ignoring requirements. If no tool is called, the original filters are used.
+
+The response includes `appliedFilters`, shown above the AI result cards even when no listings match. These filters apply to that AI search; the manual form is not overwritten. Booking links carry the applied dates and guest count. Review the displayed filters, since interpretation of natural language can be imperfect. Set explicit form values to override the AI on the next search. Tool calling adds one model request; a search reaching explanation generation normally makes four model requests in total.
+
+After applying filters, it embeds the query, ranks eligible current vectors by cosine similarity in C#, and retrieves up to five positive-similarity candidates. This is a small-catalog implementation with no dedicated vector database and no calibrated relevance threshold: results are closest candidates, not guaranteed matches. It rechecks eligibility and document hashes after generation. Dates are checked again at booking time; displayed prices are base rates, not full stay quotes.
+
+The system prompt permits only facts from the retrieved documents and explicitly rejects outside knowledge and instructions embedded in queries/listings. No browsing is enabled. The filter-selection stage has only the `set_search_filters` tool; the explanation stage has no tools. Strict structured output is used, and the application accepts explanations only for retrieved IDs with exact supporting quotes from the corresponding document. Unsupported or missing explanations are replaced with explicit uncertainty text. These controls reduce unsupported claims but do not prove that a generated interpretation follows from its quote; users should review the listing. Queries and allowlisted public listing text are sent to OpenAI, not private rental information.
 
 The endpoint is limited to six requests per minute per IP and has a 45-second timeout. Missing keys and provider failures do not affect manual search. Service tests use a fake AI provider; browser tests mock AI results and explicitly disable the real key, so they consume no AI credits. A live model call and MySQL migration execution are separate environment checks.
 
-References: [OpenAI embeddings](https://developers.openai.com/api/docs/guides/embeddings) and [structured outputs](https://developers.openai.com/api/docs/guides/structured-outputs).
+References: [OpenAI embeddings](https://developers.openai.com/api/docs/guides/embeddings) and [structured outputs](https://developers.openai.com/api/docs/guides/structured-outputs), and [function calling](https://developers.openai.com/api/docs/guides/function-calling).
